@@ -139,7 +139,8 @@ A real 6-hour prediction takes 6+ hours per test run, so the first tests run on 
 
 - Java 17, Spring Boot
 - PostgreSQL (runs in Docker)
-- Coming next: Micrometer, Prometheus, Grafana
+- Micrometer + Prometheus (runs in Docker) for metrics
+- Coming next: Grafana
 
 ## Run it locally
 
@@ -155,9 +156,9 @@ The app runs at `http://localhost:8080`.
 ## Roadmap
 
 - [x] Spring Boot app connected to PostgreSQL in Docker
-- [ ] Orders API (`/orders`)
-- [ ] Traffic generator
-- [ ] Collect metrics with Micrometer + Prometheus
+- [x] Orders API (`/orders`)
+- [x] Traffic generator
+- [x] Collect metrics with Micrometer + Prometheus
 - [ ] Predict failures (trend lines + anomaly detection)
 - [ ] Alerts and Grafana dashboard
 - [ ] Phase 2: show where in the code a leak comes from (HikariCP leak detection)
