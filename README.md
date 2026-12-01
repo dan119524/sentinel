@@ -47,7 +47,15 @@ A prediction counts as correct if the failure happens within ±25% of the predic
 
 If nothing fails within 2× the predicted time (12 hours, for a 6-hour prediction), the warning counts as a false alarm.
 
-A warning must come at least 1 hour before the failure to count, since anything later leaves too little time to act. A failure with a later warning, or none at all, counts as missed.
+A warning must come at least 1/6 of the prediction window before the failure to count (1 hour, for a 6-hour prediction), since anything later leaves too little time to act. A failure with a later warning, or none at all, counts as missed.
+
+Every rule is a share of the prediction window, not a fixed number of hours. That way the same rules work for both a full 6-hour run and a sped-up test:
+
+| Rule | 6-hour prediction | 8-minute test |
+|---|---|---|
+| Correct window (±25%) | 4.5–7.5 hours | 6–10 minutes |
+| False alarm cutoff (2×) | 12 hours | 16 minutes |
+| Minimum warning (1/6) | 1 hour | about 1 minute 20 seconds |
 
 Every prediction falls into one of four outcomes:
 
@@ -56,7 +64,7 @@ Every prediction falls into one of four outcomes:
 | Correct | The failure happened within the ±25% window |
 | Inaccurate | The failure happened outside the window, but within 2× the predicted time |
 | False alarm | Sentinel warned, but nothing failed within 2× the predicted time |
-| Missed | Something failed, and Sentinel either never warned or warned less than 1 hour before |
+| Missed | Something failed, and Sentinel either never warned or warned too late (less than 1/6 of the prediction window before) |
 
 ## First target: database connection pool exhaustion
 
@@ -65,9 +73,33 @@ The app borrows database connections from a pool (HikariCP, which holds 10 conne
 Waiting on its own isn't a failure. During a busy period, requests may wait a second or two and then get served. What matters is **how long** they wait:
 
 - **The failure** is the moment the worst (max) wait time for a connection reaches 3 seconds. A wait that long is too slow for users, even if the request is eventually served.
-- **The prediction** follows the trend of the 95th percentile (p95) wait time, the wait that 95% of requests stay under. p95 is stable enough to show the real trend without jumping on one unlucky request.
+- **The prediction** follows the low points: the lowest number of connections in use during each cycle. With a leak, they rise steadily (2, then 4, then 6) hours before anyone has to wait.
 
-So Sentinel answers one question: *at the current trend, when will the worst wait reach 3 seconds?*
+Why not predict from wait time directly? Because with a leak, wait time stays near zero while there are still free connections, then jumps once only one or two are left. Both the p95 and the worst wait time are flat for hours and then rise suddenly, often with less than an hour to go. A trend line drawn on a flat line predicts nothing. The rising low points give the early, steady signal, and the worst wait marks the moment of failure.
+
+So Sentinel answers one question: *at the current rate, when will the pool run out of free connections, so that the worst wait reaches 3 seconds?*
+
+### When is the pool effectively full?
+
+Requests start waiting too long before all 10 connections are leaked, because the busy periods need a few free connections at the same time. So the pool is effectively full when:
+
+> **leaked connections = pool size − connections the busy period needs at once**
+
+Sentinel calculates the second number from the traffic it sees instead of using a fixed value. If traffic grows, it automatically knows the pool will fill sooner.
+
+It uses **Little's Law**:
+
+> **connections needed = requests per second during the busy period × average seconds each request holds a connection**
+
+Both numbers come from records that aren't capped by the pool size: the request rate (`http_server_requests_seconds_count`) and how long returned connections were held (`hikaricp_connections_usage_seconds`).
+
+Little's Law gives the **average** number of connections needed. But requests don't arrive evenly: in some moments several arrive together. So Sentinel adds a safety margin of **1 connection** on top of the average:
+
+> **effectively full = pool size − (average connections needed + 1)**
+
+For example, if the busy period needs 2 connections on average, Sentinel plans for 3, so the pool counts as effectively full at 7 leaked connections.
+
+The simpler option, measuring the busy period as the peak minus the low point, would fail at the worst moment. Once the pool is nearly full, the peak can't go above 10, so the busy period would look smaller exactly when the danger is highest.
 
 ### What the alert tells the engineer
 
@@ -93,6 +125,15 @@ Sentinel reads two signals together, the way a doctor reads two charts.
 | Falling back to normal | Normal | **Heavy traffic:** busy, but nothing is stuck |
 
 The difference matters because the fixes are completely different: a leak is a bug in the code, while slow queries need database tuning.
+
+### The first test: a sped-up leak
+
+A real 6-hour prediction takes 6+ hours per test run, so the first tests run on a shorter clock to prove the method works before a full run. The leak is tested first; slow queries and heavy traffic come later.
+
+- **Traffic:** 1 minute busy, then 1 minute quiet, repeating. That's one 2-minute cycle, with about 4 Prometheus readings in each phase.
+- **Leak:** 1 connection is borrowed and never returned every 2 minutes, so once per cycle. Each cycle's low point should be one higher than the last.
+- **Timeline:** if the busy period needs 2 connections on average, the pool is effectively full at 7 leaked connections (see above), which takes about 14 minutes. Sentinel watches about 3 cycles (6 minutes) to see the trend, which leaves about 8 minutes to warn.
+- **Scoring:** the same rules as above, scaled to an 8-minute prediction window.
 
 ## Tech stack
 

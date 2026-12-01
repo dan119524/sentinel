@@ -3,6 +3,7 @@ services:
     image: prom/prometheus:latest
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
     ports:
       - "9090:9090"
   postgres:
@@ -13,3 +14,6 @@ services:
       POSTGRES_PASSWORD: demo
     ports:
       - "5432:5432"
+
+volumes:
+  prometheus-data:
