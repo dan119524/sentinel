@@ -97,7 +97,7 @@ Little's Law gives the **average** number of connections needed. But requests do
 
 > **effectively full = pool size − (average connections needed + 1)**
 
-For example, if the busy period needs 2 connections on average, Sentinel plans for 3, so the pool counts as effectively full at 7 leaked connections.
+For example, if the busy period needs 2 connections on average, Sentinel plans for 3, so the pool counts as effectively full at 7 leaked connections. (In the first test, the real number turned out to be much smaller; see the results of the first leak test below.)
 
 The simpler option, measuring the busy period as the peak minus the low point, would fail at the worst moment. Once the pool is nearly full, the peak can't go above 10, so the busy period would look smaller exactly when the danger is highest.
 
@@ -132,8 +132,31 @@ A real 6-hour prediction takes 6+ hours per test run, so the first tests run on 
 
 - **Traffic:** 1 minute busy, then 1 minute quiet, repeating. That's one 2-minute cycle, with about 4 Prometheus readings in each phase.
 - **Leak:** 1 connection is borrowed and never returned every 2 minutes, so once per cycle. Each cycle's low point should be one higher than the last.
-- **Timeline:** if the busy period needs 2 connections on average, the pool is effectively full at 7 leaked connections (see above), which takes about 14 minutes. Sentinel watches about 3 cycles (6 minutes) to see the trend, which leaves about 8 minutes to warn.
-- **Scoring:** the same rules as above, scaled to an 8-minute prediction window.
+- **Timeline:** orders hold a connection for only about 4 ms, so the busy period needs very few connections (see the results below). The pool is effectively full at about 9 leaked connections, which takes about 18 minutes. Sentinel watches about 3 cycles (6 minutes) to see the trend, which leaves about 12 minutes to warn.
+- **Scoring:** the same rules as above, scaled to a 12-minute prediction window.
+
+### Results of the first leak test
+
+The test ran twice on November 30, 2026, with the same results. In the second run:
+
+| Minutes in | Low point (connections in use) | Worst wait |
+|---|---|---|
+| 1 | 1 | 0.22 s |
+| 5 | 3 | 0.05 s |
+| 10 | 5 | 0.06 s |
+| 14 | 7 | 0.16 s |
+| 18 | 9 | 0.17 s |
+| **21** | **10** | **30 s (failure)** |
+
+What it showed:
+
+- **The low points are a reliable signal.** They rose by 1 every cycle, as planned, in both runs.
+- **Wait time can't give an early warning.** The worst wait stayed under 0.2 seconds until the pool was completely full, then jumped straight to 30 seconds, HikariCP's default timeout, where requests fail. So the low points give the warning, and the wait time only marks the moment of failure, which is used to score the warning.
+- **The "effectively full" formula works, but the first guess was wrong.** The plan assumed the busy period needs 2 connections, so the pool would fail at 7 leaked connections after about 14 minutes. In reality, orders arrived at about 45 per second and each held a connection for about 0.004 seconds:
+
+  > connections needed = 45 × 0.004 ≈ 0.2, so effectively full = 10 − (0.2 + 1) ≈ 9 leaked connections
+
+  The pool actually failed at 10 leaked connections, after about 21 minutes. That is close to the formula's answer, and on the safe side: Sentinel would warn slightly early rather than late. This is why Sentinel measures the number from live traffic instead of using a fixed guess.
 
 ## Tech stack
 
