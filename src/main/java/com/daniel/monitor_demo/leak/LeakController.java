@@ -1,5 +1,8 @@
 package com.daniel.monitor_demo.leak;
 
+import com.zaxxer.hikari.HikariDataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -9,9 +12,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLTransientConnectionException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -21,11 +24,13 @@ import java.util.Map;
 @Profile("leak-test")
 public class LeakController {
 
-    private final DataSource dataSource;
+    private static final Logger log = LoggerFactory.getLogger(LeakController.class);
+
+    private final HikariDataSource dataSource;
 
     private final List<Connection> leaked = new ArrayList<>();
 
-    public LeakController(DataSource dataSource) {
+    public LeakController(HikariDataSource dataSource) {
         this.dataSource = dataSource;
     }
 
@@ -37,10 +42,25 @@ public class LeakController {
                 leaked.add(connection);
                 return ResponseEntity.ok(Map.of("leaked", leaked.size()));
             }
+        } catch (SQLTransientConnectionException e) {
+            if (poolIsFull()) {
+                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                        .body(Map.of("leaked", count()));
+            }
+            return connectionFailed(e);
         } catch (SQLException e) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(Map.of("leaked", count()));
+            return connectionFailed(e);
         }
+    }
+
+    private boolean poolIsFull() {
+        return dataSource.getHikariPoolMXBean().getActiveConnections() >= dataSource.getMaximumPoolSize();
+    }
+
+    private ResponseEntity<Map<String, Integer>> connectionFailed(SQLException e) {
+        log.error("Could not borrow a connection, and the pool is not full", e);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(Map.of("leaked", count()));
     }
 
     @GetMapping
@@ -50,13 +70,14 @@ public class LeakController {
 
     @DeleteMapping
     public Map<String, Integer> releaseAll() {
-        int released;
+        int released = 0;
         synchronized (leaked) {
-            released = leaked.size();
             for (Connection connection : leaked) {
                 try {
                     connection.close();
-                } catch (SQLException ignored) {
+                    released++;
+                } catch (SQLException e) {
+                    log.warn("Could not close a leaked connection", e);
                 }
             }
             leaked.clear();
