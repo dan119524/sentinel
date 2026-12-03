@@ -16,15 +16,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Simulates a connection leak for testing Sentinel's predictions.
- *
- * Each call to POST /test/leak borrows one connection from the pool and never
- * returns it, like a patient who goes home while their bed still shows as occupied.
- *
- * Only active with the "leak-test" profile, so it never runs in normal use:
- *   ./mvnw spring-boot:run -Dspring-boot.run.profiles=leak-test
- */
 @RestController
 @RequestMapping("/test/leak")
 @Profile("leak-test")
@@ -32,14 +23,12 @@ public class LeakController {
 
     private final DataSource dataSource;
 
-    // Holds the leaked connections so they stay checked out of the pool.
     private final List<Connection> leaked = new ArrayList<>();
 
     public LeakController(DataSource dataSource) {
         this.dataSource = dataSource;
     }
 
-    /** POST /test/leak: borrows one connection and never returns it. */
     @PostMapping
     public ResponseEntity<Map<String, Integer>> leak() {
         try {
@@ -49,19 +38,16 @@ public class LeakController {
                 return ResponseEntity.ok(Map.of("leaked", leaked.size()));
             }
         } catch (SQLException e) {
-            // The pool is exhausted: no connection became free before the timeout.
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(Map.of("leaked", count()));
         }
     }
 
-    /** GET /test/leak: shows how many connections are currently leaked. */
     @GetMapping
     public Map<String, Integer> status() {
         return Map.of("leaked", count());
     }
 
-    /** DELETE /test/leak: returns every leaked connection to the pool, to reset between test runs. */
     @DeleteMapping
     public Map<String, Integer> releaseAll() {
         int released;
@@ -71,7 +57,6 @@ public class LeakController {
                 try {
                     connection.close();
                 } catch (SQLException ignored) {
-                    // Already closed or broken: nothing more to release.
                 }
             }
             leaked.clear();
