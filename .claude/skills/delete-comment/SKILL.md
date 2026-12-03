@@ -13,7 +13,7 @@ Sentinel bans code comments. Checkstyle enforces the ban (`config/checkstyle/che
 ./mvnw -q validate -Dcomments.allowed=0
 ```
 
-Every `[ERROR]` line is one comment. Also check files Checkstyle does not cover (`pom.xml`, `*.yml`, `*.properties`) by eye.
+Every `[ERROR]` line is one comment. Also check files Checkstyle does not cover (`pom.xml`, `*.yml`, `*.properties`) by eye. `.gitignore` is out of scope: leave its comments alone and don't report them.
 
 ## 2. Sort each comment
 
