@@ -165,11 +165,19 @@ What it showed:
 - Micrometer + Prometheus (runs in Docker) for metrics
 - Coming next: Grafana
 
+## Repository layout
+
+| Folder | What it is |
+|---|---|
+| [`monitor-demo/`](monitor-demo) | The app being monitored: an orders API on PostgreSQL, with Prometheus and the leak-test tools |
+| [`sentinel/`](sentinel) | Sentinel itself: reads metrics from Prometheus and predicts failures |
+
 ## Run it locally
 
 Requirements: Java 17, Docker Desktop
 
 ```bash
+cd monitor-demo
 docker compose up -d
 ./mvnw spring-boot:run
 ```
