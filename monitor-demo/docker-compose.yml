@@ -8,6 +8,8 @@ services:
       - "9090:9090"
   postgres:
     image: postgres:16
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
     environment:
       POSTGRES_DB: orders
       POSTGRES_USER: demo
@@ -17,3 +19,4 @@ services:
 
 volumes:
   prometheus-data:
+  postgres-data:
