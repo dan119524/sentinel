@@ -31,17 +31,31 @@ class LowPointMonitorTest {
     @BeforeEach
     void setUp() {
         prometheus = mock(PrometheusClient.class);
-        monitor = new LowPointMonitor(prometheus, Duration.ofMinutes(6));
+        monitor = new LowPointMonitor(prometheus, Duration.ofMinutes(6), Duration.ofMinutes(10));
     }
 
     @Test
-    void forecastsWhenThePoolIsFilling(CapturedOutput output) {
-        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+    void forecastsWithoutWarningWhenFailureIsFarAway(CapturedOutput output) {
+        givenLowPoints(0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2);
         when(prometheus.query("hikaricp_connections_max")).thenReturn(OptionalDouble.of(10));
 
         monitor.logLowPoints();
 
-        assertThat(output).contains("Forecast: pool full in 4.0 min (low point 6 of 10, slope +1.00/min)");
+        assertThat(output).contains("Forecast: pool full in 16.0 min (low point 2 of 10, slope +0.50/min)")
+                .doesNotContain("WARN");
+    }
+
+    @Test
+    void warnsWhenThePoolIsFullWithinTenMinutes(CapturedOutput output) {
+        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+        when(prometheus.query("hikaricp_connections_max")).thenReturn(OptionalDouble.of(10));
+
+        monitor.logLowPoints();
+        monitor.logLowPoints();
+
+        assertThat(output).contains("WARN")
+                .contains("Warning: pool full in 4.0 min (low point 6 of 10, slope +1.00/min)")
+                .contains("Warning active: pool full in 4.0 min");
     }
 
     @Test
@@ -55,6 +69,21 @@ class LowPointMonitorTest {
     }
 
     @Test
+    void ticksWithoutDataDoNotClearAWarning(CapturedOutput output) {
+        List<Point> filling = points(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+        when(prometheus.queryRange(anyString(), any(), any(), any()))
+                .thenReturn(filling, List.of(), List.of(), List.of(), filling);
+        when(prometheus.query("hikaricp_connections_max")).thenReturn(OptionalDouble.of(10));
+
+        for (int tick = 0; tick < 5; tick++) {
+            monitor.logLowPoints();
+        }
+
+        assertThat(output).contains("Warning active: pool full in 4.0 min")
+                .doesNotContain("Warning cleared");
+    }
+
+    @Test
     void skipsTheForecastWhenThePoolSizeIsMissing(CapturedOutput output) {
         givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
         when(prometheus.query(anyString())).thenReturn(OptionalDouble.empty());
@@ -65,10 +94,14 @@ class LowPointMonitorTest {
     }
 
     private void givenLowPoints(double... values) {
+        when(prometheus.queryRange(anyString(), any(), any(), any())).thenReturn(points(values));
+    }
+
+    private static List<Point> points(double... values) {
         List<Point> points = new ArrayList<>();
         for (int i = 0; i < values.length; i++) {
             points.add(new Point(START.plusSeconds(30L * i), values[i]));
         }
-        when(prometheus.queryRange(anyString(), any(), any(), any())).thenReturn(points);
+        return points;
     }
 }

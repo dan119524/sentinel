@@ -2,6 +2,7 @@ package com.daniel.sentinel.lowpoint;
 
 import com.daniel.sentinel.forecast.Forecast;
 import com.daniel.sentinel.forecast.Trend;
+import com.daniel.sentinel.forecast.WarningTracker;
 import com.daniel.sentinel.prometheus.Point;
 import com.daniel.sentinel.prometheus.PrometheusClient;
 import org.slf4j.Logger;
@@ -28,11 +29,14 @@ public class LowPointMonitor {
 
     private final PrometheusClient prometheus;
     private final Duration lookback;
+    private final WarningTracker warnings;
 
     public LowPointMonitor(PrometheusClient prometheus,
-                           @Value("${sentinel.forecast.lookback}") Duration lookback) {
+                           @Value("${sentinel.forecast.lookback}") Duration lookback,
+                           @Value("${sentinel.forecast.warn-within}") Duration warnWithin) {
         this.prometheus = prometheus;
         this.lookback = lookback;
+        this.warnings = new WarningTracker(warnWithin);
     }
 
     @Scheduled(fixedRate = 30_000)
@@ -64,16 +68,27 @@ public class LowPointMonitor {
 
             double lowPoint = lowPoints.get(lowPoints.size() - 1).value();
             OptionalDouble minutesLeft = Forecast.minutesLeft(lowPoint, poolSize.getAsDouble(), slope.getAsDouble());
-            if (minutesLeft.isPresent()) {
-                log.info("Forecast: pool full in {} min (low point {} of {}, slope {}/min)",
-                        String.format("%.1f", minutesLeft.getAsDouble()), (long) lowPoint,
-                        (long) poolSize.getAsDouble(), String.format("%+.2f", slope.getAsDouble()));
-            } else {
-                log.info("Forecast: stable, no failure predicted (slope {}/min)",
-                        String.format("%+.2f", slope.getAsDouble()));
+            String forecast = describe(minutesLeft, lowPoint, poolSize.getAsDouble(), slope.getAsDouble());
+
+            switch (warnings.onForecast(minutesLeft)) {
+                case STARTED -> log.warn("Warning: {}", forecast);
+                case ACTIVE -> log.info("Warning active: {}", forecast);
+                case CLEARING -> log.info("Warning active, clear for {} of {} ticks: {}",
+                        warnings.clearTicks(), WarningTracker.CLEAR_TICKS, forecast);
+                case CLEARED -> log.info("Warning cleared: {}", forecast);
+                case NONE -> log.info("Forecast: {}", forecast);
             }
         } catch (RestClientException e) {
             log.warn("Could not read from Prometheus: {}", e.getMessage());
         }
+    }
+
+    private static String describe(OptionalDouble minutesLeft, double lowPoint, double poolSize, double slope) {
+        String slopeText = String.format("%+.2f", slope);
+        if (minutesLeft.isEmpty()) {
+            return "stable, no failure predicted (slope " + slopeText + "/min)";
+        }
+        return String.format("pool full in %.1f min (low point %d of %d, slope %s/min)",
+                minutesLeft.getAsDouble(), (long) lowPoint, (long) poolSize, slopeText);
     }
 }

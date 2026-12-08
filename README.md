@@ -99,6 +99,8 @@ Little's Law gives the **average** number of connections needed. But requests do
 
 For example, if the busy period needs 2 connections on average, Sentinel plans for 3, so the pool counts as effectively full at 7 leaked connections. (In the first test, the real number turned out to be much smaller; see the results of the first leak test below.)
 
+The first version of Sentinel forecasts when the whole pool is full (`hikaricp_connections_max`), which matched the first test, where requests only failed at 10 leaked connections. The "effectively full" target comes in a later step, for traffic heavy enough that one free connection isn't enough.
+
 The simpler option, measuring the busy period as the peak minus the low point, would fail at the worst moment. Once the pool is nearly full, the peak can't go above 10, so the busy period would look smaller exactly when the danger is highest.
 
 ### What the alert tells the engineer
@@ -132,7 +134,7 @@ A real 6-hour prediction takes 6+ hours per test run, so the first tests run on 
 
 - **Traffic:** 1 minute busy, then 1 minute quiet, repeating. That's one 2-minute cycle, with about 4 Prometheus readings in each phase.
 - **Leak:** 1 connection is borrowed and never returned every 2 minutes, so once per cycle. Each cycle's low point should be one higher than the last.
-- **Timeline:** orders hold a connection for only about 4 ms, so the busy period needs very few connections (see the results below). The pool is effectively full at about 9 leaked connections, which takes about 18 minutes. Sentinel watches about 3 cycles (6 minutes) to see the trend, which leaves about 12 minutes to warn.
+- **Timeline:** orders hold a connection for only about 4 ms, so the busy period needs very few connections (see the results below). The pool fails at 10 leaked connections, about 21 minutes in. Sentinel draws its trend from the last 6 minutes of low points and needs at least 4 minutes of them before it trusts the trend. It warns once the forecast says 10 minutes or less are left (`sentinel.forecast.warn-within`), about 11 minutes in.
 - **Scoring:** the same rules as above, scaled to a 12-minute prediction window.
 
 ### Results of the first leak test
