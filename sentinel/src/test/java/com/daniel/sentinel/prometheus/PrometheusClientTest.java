@@ -6,6 +6,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.OptionalDouble;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -50,5 +53,43 @@ class PrometheusClientTest {
                         """, MediaType.APPLICATION_JSON));
 
         assertThat(client.query("up")).isEmpty();
+    }
+
+    @Test
+    void readsARangeAsPointsInOrder() {
+        server.expect(requestTo(startsWith("http://prometheus.test/api/v1/query_range")))
+                .andExpect(queryParam("query", "min_over_time%28hikaricp_connections_active%5B2m%5D%29"))
+                .andExpect(queryParam("start", "1796347800"))
+                .andExpect(queryParam("end", "1796348160"))
+                .andExpect(queryParam("step", "30s"))
+                .andRespond(withSuccess("""
+                        {"status":"success","data":{"resultType":"matrix","result":[
+                          {"metric":{"pool":"HikariPool-1"},"values":[
+                            [1796347800,"3"],[1796347830.5,"4"],[1796347860,"5"]
+                          ]}
+                        ]}}
+                        """, MediaType.APPLICATION_JSON));
+
+        List<Point> points = client.queryRange(
+                "min_over_time(hikaricp_connections_active[2m])",
+                Instant.ofEpochSecond(1796347800),
+                Instant.ofEpochSecond(1796348160),
+                Duration.ofSeconds(30));
+
+        assertThat(points).containsExactly(
+                new Point(Instant.ofEpochSecond(1796347800), 3.0),
+                new Point(Instant.ofEpochMilli(1796347830500L), 4.0),
+                new Point(Instant.ofEpochSecond(1796347860), 5.0));
+        server.verify();
+    }
+
+    @Test
+    void returnsNoPointsWhenTheRangeIsEmpty() {
+        server.expect(requestTo(startsWith("http://prometheus.test/api/v1/query_range")))
+                .andRespond(withSuccess("""
+                        {"status":"success","data":{"resultType":"matrix","result":[]}}
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThat(client.queryRange("up", Instant.EPOCH, Instant.EPOCH, Duration.ofSeconds(30))).isEmpty();
     }
 }
