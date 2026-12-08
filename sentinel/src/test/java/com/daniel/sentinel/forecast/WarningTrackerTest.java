@@ -63,6 +63,13 @@ class WarningTrackerTest {
     }
 
     @Test
+    void aResumedWarningDoesNotWarnAgain() {
+        tracker.resume();
+
+        assertThat(tracker.onForecast(SOON)).isEqualTo(Event.ACTIVE);
+    }
+
+    @Test
     void warnsAgainAfterClearing() {
         tracker.onForecast(SOON);
         tracker.onForecast(LATER);

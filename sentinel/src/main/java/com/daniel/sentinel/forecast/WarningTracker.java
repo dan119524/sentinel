@@ -17,6 +17,11 @@ public class WarningTracker {
         this.warnWithinMinutes = warnWithin.toMillis() / (double) Duration.ofMinutes(1).toMillis();
     }
 
+    public void resume() {
+        active = true;
+        clearTicks = 0;
+    }
+
     public Event onForecast(OptionalDouble minutesLeft) {
         boolean failureSoon = minutesLeft.isPresent() && minutesLeft.getAsDouble() <= warnWithinMinutes;
 

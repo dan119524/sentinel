@@ -1,0 +1,14 @@
+services:
+  sentinel-db:
+    image: postgres:16
+    volumes:
+      - sentinel-db-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: sentinel
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: sentinel
+    ports:
+      - "5433:5432"
+
+volumes:
+  sentinel-db-data:
