@@ -5,9 +5,11 @@ import com.daniel.sentinel.forecast.Trend;
 import com.daniel.sentinel.forecast.WarningTracker;
 import com.daniel.sentinel.prometheus.Point;
 import com.daniel.sentinel.prometheus.PrometheusClient;
+import com.daniel.sentinel.storage.WarningStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
@@ -30,13 +32,17 @@ public class LowPointMonitor {
     private final PrometheusClient prometheus;
     private final Duration lookback;
     private final WarningTracker warnings;
+    private final WarningStore store;
 
     public LowPointMonitor(PrometheusClient prometheus,
+                           WarningStore store,
                            @Value("${sentinel.forecast.lookback}") Duration lookback,
                            @Value("${sentinel.forecast.warn-within}") Duration warnWithin) {
         this.prometheus = prometheus;
+        this.store = store;
         this.lookback = lookback;
         this.warnings = new WarningTracker(warnWithin);
+        resumeActiveWarning();
     }
 
     @Scheduled(fixedRate = 30_000)
@@ -71,15 +77,48 @@ public class LowPointMonitor {
             String forecast = describe(minutesLeft, lowPoint, poolSize.getAsDouble(), slope.getAsDouble());
 
             switch (warnings.onForecast(minutesLeft)) {
-                case STARTED -> log.warn("Warning: {}", forecast);
+                case STARTED -> {
+                    log.warn("Warning: {}", forecast);
+                    saveWarning(end, minutesLeft.getAsDouble(), lowPoint, slope.getAsDouble());
+                }
                 case ACTIVE -> log.info("Warning active: {}", forecast);
                 case CLEARING -> log.info("Warning active, clear for {} of {} ticks: {}",
                         warnings.clearTicks(), WarningTracker.CLEAR_TICKS, forecast);
-                case CLEARED -> log.info("Warning cleared: {}", forecast);
+                case CLEARED -> {
+                    log.info("Warning cleared: {}", forecast);
+                    saveClear(end);
+                }
                 case NONE -> log.info("Forecast: {}", forecast);
             }
         } catch (RestClientException e) {
             log.warn("Could not read from Prometheus: {}", e.getMessage());
+        }
+    }
+
+    private void resumeActiveWarning() {
+        try {
+            if (store.hasActiveWarning()) {
+                warnings.resume();
+                log.info("Resumed an active warning from the database");
+            }
+        } catch (DataAccessException e) {
+            log.error("Could not check the database for an active warning", e);
+        }
+    }
+
+    private void saveWarning(Instant now, double minutesLeft, double lowPoint, double slope) {
+        try {
+            store.warningStarted(now, minutesLeft, lowPoint, slope);
+        } catch (DataAccessException e) {
+            log.error("Could not save the warning", e);
+        }
+    }
+
+    private void saveClear(Instant now) {
+        try {
+            store.warningCleared(now);
+        } catch (DataAccessException e) {
+            log.error("Could not save that the warning cleared", e);
         }
     }
 

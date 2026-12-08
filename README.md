@@ -186,6 +186,16 @@ docker compose up -d
 
 The app runs at `http://localhost:8080`.
 
+Then start Sentinel, which has its own PostgreSQL on port 5433 to store its warnings:
+
+```bash
+cd sentinel
+docker compose up -d
+./mvnw spring-boot:run
+```
+
+Sentinel runs at `http://localhost:8081`. Its tests use Testcontainers, so Docker must be running for `./mvnw verify`.
+
 ## Roadmap
 
 - [x] Spring Boot app connected to PostgreSQL in Docker

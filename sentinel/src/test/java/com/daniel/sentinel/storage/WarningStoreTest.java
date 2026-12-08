@@ -1,0 +1,63 @@
+package com.daniel.sentinel.storage;
+
+import com.daniel.sentinel.TestcontainersConfiguration;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.context.annotation.Import;
+
+import java.time.Instant;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@DataJpaTest
+@Import({TestcontainersConfiguration.class, WarningStore.class})
+class WarningStoreTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-08T10:00:00Z");
+
+    @Autowired
+    private WarningStore store;
+
+    @Autowired
+    private PredictionRepository predictions;
+
+    @Autowired
+    private AlertRepository alerts;
+
+    @Test
+    void noActiveWarningInAnEmptyDatabase() {
+        assertThat(store.hasActiveWarning()).isFalse();
+    }
+
+    @Test
+    void aStartedWarningSavesAPredictionAndAnAlert() {
+        Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5);
+
+        Prediction prediction = predictions.findById(saved.getId()).orElseThrow();
+        assertThat(prediction.getMadeAt()).isEqualTo(NOW);
+        assertThat(prediction.getPredictedFailureAt()).isEqualTo(Instant.parse("2026-12-08T10:09:30Z"));
+        assertThat(prediction.getLowPoint()).isEqualTo(5);
+        assertThat(prediction.getSlopePerMinute()).isEqualTo(0.5);
+        assertThat(prediction.getClearedAt()).isNull();
+        assertThat(prediction.getOutcome()).isNull();
+
+        List<Alert> sent = alerts.findByPredictionId(saved.getId());
+        assertThat(sent).hasSize(1);
+        assertThat(sent.get(0).getSentAt()).isEqualTo(NOW);
+
+        assertThat(store.hasActiveWarning()).isTrue();
+    }
+
+    @Test
+    void aClearedWarningIsNoLongerActive() {
+        Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5);
+        Instant later = NOW.plusSeconds(90);
+
+        store.warningCleared(later);
+
+        assertThat(predictions.findById(saved.getId()).orElseThrow().getClearedAt()).isEqualTo(later);
+        assertThat(store.hasActiveWarning()).isFalse();
+    }
+}
