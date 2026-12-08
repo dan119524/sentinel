@@ -1,5 +1,6 @@
 package com.daniel.sentinel.lowpoint;
 
+import com.daniel.sentinel.forecast.Trend;
 import com.daniel.sentinel.prometheus.Point;
 import com.daniel.sentinel.prometheus.PrometheusClient;
 import org.slf4j.Logger;
@@ -12,6 +13,7 @@ import org.springframework.web.client.RestClientException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.OptionalDouble;
 import java.util.stream.Collectors;
 
 @Component
@@ -44,6 +46,13 @@ public class LowPointMonitor {
                     .map(point -> String.valueOf((long) point.value()))
                     .collect(Collectors.joining(", "));
             log.info("Low points (last {}m, {} points): {}", lookback.toMinutes(), lowPoints.size(), values);
+
+            OptionalDouble slope = Trend.slopePerMinute(lowPoints);
+            if (slope.isPresent()) {
+                log.info("Slope: {} connections/min", String.format("%+.2f", slope.getAsDouble()));
+            } else {
+                log.info("Not enough data for a slope ({} of {} points)", lowPoints.size(), Trend.MIN_POINTS);
+            }
         } catch (RestClientException e) {
             log.warn("Could not read from Prometheus: {}", e.getMessage());
         }
