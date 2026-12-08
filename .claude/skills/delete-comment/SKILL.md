@@ -1,23 +1,25 @@
 ---
 name: delete-comment
-description: Find every code comment in Sentinel, sort each one into tautology, stale, excuse or decision record, act on it, and lower the comment ratchet. Use when the user runs /delete-comment or asks to clean up comments.
+description: Find every code comment in the monitor-demo app, sort each one into tautology, stale, excuse or decision record, act on it, and lower the comment ratchet. Use when the user runs /delete-comment or asks to clean up comments.
 ---
 
 # Delete comments
 
-Sentinel bans code comments. Checkstyle enforces the ban (`config/checkstyle/checkstyle.xml`, run in the `validate` phase), and `comments.allowed` in `pom.xml` is a ratchet: the build fails if there are more comments than that number.
+Run every command from the repository root. All paths below are relative to it.
+
+The comment ban currently covers `monitor-demo/` only. Checkstyle enforces it (`monitor-demo/config/checkstyle/checkstyle.xml`, run in the `validate` phase), and `comments.allowed` in `monitor-demo/pom.xml` is a ratchet: the build fails if there are more comments than that number. `sentinel/` has no Checkstyle yet, so it is out of scope.
 
 ## 1. Find the comments
 
 ```bash
-./mvnw -q validate -Dcomments.allowed=0
+(cd monitor-demo && ./mvnw -q validate -Dcomments.allowed=0)
 ```
 
-Every `[ERROR]` line is one comment. Also check files Checkstyle does not cover (`pom.xml`, `*.yml`, `*.properties`) by eye. `.gitignore` is out of scope: leave its comments alone and don't report them.
+Every `[ERROR]` line is one comment. Checkstyle prints paths relative to `monitor-demo/`, so add that prefix when you report them. Also check files Checkstyle does not cover (`monitor-demo/pom.xml`, `monitor-demo/*.yml`, `monitor-demo/src/main/resources/*.properties`) by eye. `.gitignore` files are out of scope: leave their comments alone and don't report them.
 
 ## 2. Sort each comment
 
-Read the code around each comment, plus `README.md` and `docs/adr/`, then pick one:
+Read the code around each comment, plus `README.md` and `monitor-demo/docs/adr/`, then pick one:
 
 | Category | Test | Action |
 |---|---|---|
@@ -30,11 +32,11 @@ When a comment mixes categories, split it: the decision part goes to an ADR, the
 
 ## 3. Write ADRs
 
-Add `docs/adr/NNNN-short-title.md`, numbered after the highest existing one, with the sections Status, Context, Decision, Consequences. Extend an existing ADR instead when the comment belongs to a decision already recorded.
+Add `monitor-demo/docs/adr/NNNN-short-title.md`, numbered after the highest existing one, with the sections Status, Context, Decision, Consequences. Extend an existing ADR instead when the comment belongs to a decision already recorded.
 
 ## 4. Lower the ratchet
 
-Set `comments.allowed` in `pom.xml` to the number of comments left (`./mvnw -q validate -Dcomments.allowed=0` and count). It must never go up.
+Set `comments.allowed` in `monitor-demo/pom.xml` to the number of comments left (run the step 1 command again and count). It must never go up.
 
 ## 5. Report
 
