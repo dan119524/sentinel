@@ -1,5 +1,6 @@
 package com.daniel.sentinel.lowpoint;
 
+import com.daniel.sentinel.forecast.Forecast;
 import com.daniel.sentinel.forecast.Trend;
 import com.daniel.sentinel.prometheus.Point;
 import com.daniel.sentinel.prometheus.PrometheusClient;
@@ -20,6 +21,7 @@ import java.util.stream.Collectors;
 public class LowPointMonitor {
 
     private static final String LOW_POINT_QUERY = "min_over_time(hikaricp_connections_active[2m])";
+    private static final String POOL_SIZE_QUERY = "hikaricp_connections_max";
     private static final Duration STEP = Duration.ofSeconds(30);
 
     private static final Logger log = LoggerFactory.getLogger(LowPointMonitor.class);
@@ -48,10 +50,27 @@ public class LowPointMonitor {
             log.info("Low points (last {}m, {} points): {}", lookback.toMinutes(), lowPoints.size(), values);
 
             OptionalDouble slope = Trend.slopePerMinute(lowPoints);
-            if (slope.isPresent()) {
-                log.info("Slope: {} connections/min", String.format("%+.2f", slope.getAsDouble()));
-            } else {
+            if (slope.isEmpty()) {
                 log.info("Not enough data for a slope ({} of {} points)", lowPoints.size(), Trend.MIN_POINTS);
+                return;
+            }
+            log.info("Slope: {} connections/min", String.format("%+.2f", slope.getAsDouble()));
+
+            OptionalDouble poolSize = prometheus.query(POOL_SIZE_QUERY);
+            if (poolSize.isEmpty()) {
+                log.info("No pool size from the app");
+                return;
+            }
+
+            double lowPoint = lowPoints.get(lowPoints.size() - 1).value();
+            OptionalDouble minutesLeft = Forecast.minutesLeft(lowPoint, poolSize.getAsDouble(), slope.getAsDouble());
+            if (minutesLeft.isPresent()) {
+                log.info("Forecast: pool full in {} min (low point {} of {}, slope {}/min)",
+                        String.format("%.1f", minutesLeft.getAsDouble()), (long) lowPoint,
+                        (long) poolSize.getAsDouble(), String.format("%+.2f", slope.getAsDouble()));
+            } else {
+                log.info("Forecast: stable, no failure predicted (slope {}/min)",
+                        String.format("%+.2f", slope.getAsDouble()));
             }
         } catch (RestClientException e) {
             log.warn("Could not read from Prometheus: {}", e.getMessage());
