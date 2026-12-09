@@ -72,10 +72,12 @@ The app borrows database connections from a pool (HikariCP, which holds 10 conne
 
 Waiting on its own isn't a failure. During a busy period, requests may wait a second or two and then get served. What matters is **how long** they wait:
 
-- **The failure** is the moment the worst (max) wait time for a connection reaches 3 seconds. A wait that long is too slow for users, even if the request is eventually served.
+- **The failure** is whichever comes first:
+  - the worst (max) wait time for a connection reaches 3 seconds (`hikaricp_connections_acquire_seconds_max ≥ 3`). A wait that long is too slow for users, even if the request is eventually served.
+  - Prometheus can't reach the app (`up == 0`). When the pool runs out under heavy traffic, every request thread ends up waiting for a connection, so the app can't even answer Prometheus, and the 3-second wait may never be recorded. In the leak test on December 8, 2026, the last reading before the app went silent showed a worst wait of 0.1 seconds with 150 requests already waiting.
 - **The prediction** follows the low points: the lowest number of connections in use during each cycle. With a leak, they rise steadily (2, then 4, then 6) hours before anyone has to wait.
 
-Why not predict from wait time directly? Because with a leak, wait time stays near zero while there are still free connections, then jumps once only one or two are left. Both the p95 and the worst wait time are flat for hours and then rise suddenly, often with less than an hour to go. A trend line drawn on a flat line predicts nothing. The rising low points give the early, steady signal, and the worst wait marks the moment of failure.
+Why not predict from wait time directly? Because with a leak, wait time stays near zero while there are still free connections, then jumps once only one or two are left. Both the p95 and the worst wait time are flat for hours and then rise suddenly, often with less than an hour to go. A trend line drawn on a flat line predicts nothing. The rising low points give the early, steady signal, and the worst wait (or the app going silent) marks the moment of failure.
 
 So Sentinel answers one question: *at the current rate, when will the pool run out of free connections, so that the worst wait reaches 3 seconds?*
 
