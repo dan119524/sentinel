@@ -70,11 +70,37 @@ class WarningTrackerTest {
     }
 
     @Test
-    void anEndedWarningWarnsAgainOnTheNextBadForecast() {
+    void aScoredWarningIsNotRaisedAgainWhileTheFailureGoesOn() {
         tracker.onForecast(SOON);
         tracker.end();
 
+        assertThat(tracker.onForecast(SOON)).isEqualTo(Event.HELD);
+        assertThat(tracker.onForecast(SOON)).isEqualTo(Event.HELD);
+    }
+
+    @Test
+    void aScoredWarningRearmsAfterThreeClearTicks() {
+        tracker.onForecast(SOON);
+        tracker.end();
+        tracker.onForecast(SOON);
+
+        assertThat(tracker.onForecast(LATER)).isEqualTo(Event.HELD);
+        assertThat(tracker.onForecast(STABLE)).isEqualTo(Event.HELD);
+        assertThat(tracker.onForecast(LATER)).isEqualTo(Event.NONE);
         assertThat(tracker.onForecast(SOON)).isEqualTo(Event.STARTED);
+    }
+
+    @Test
+    void aBadForecastWhileHeldRestartsTheClearCount() {
+        tracker.onForecast(SOON);
+        tracker.end();
+        tracker.onForecast(LATER);
+        tracker.onForecast(LATER);
+        tracker.onForecast(SOON);
+
+        assertThat(tracker.onForecast(LATER)).isEqualTo(Event.HELD);
+        assertThat(tracker.onForecast(LATER)).isEqualTo(Event.HELD);
+        assertThat(tracker.onForecast(LATER)).isEqualTo(Event.NONE);
     }
 
     @Test

@@ -88,6 +88,21 @@ class LowPointMonitorTest {
     }
 
     @Test
+    void doesNotWarnAgainAfterScoringWhileThePoolStaysFull(CapturedOutput output) {
+        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+
+        monitor.logLowPoints();
+        monitor.endWarning();
+        monitor.logLowPoints();
+        monitor.logLowPoints();
+
+        verify(store, times(1)).warningStarted(any(), anyDouble(), anyDouble(), anyDouble());
+        assertThat(output.getOut().split("WARN", -1)).hasSize(2);
+        assertThat(output).contains("Failure already scored, holding the next warning");
+    }
+
+    @Test
     void savesTheWarningOnceWhenItStarts() {
         givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
         when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
