@@ -204,7 +204,11 @@ Sentinel runs at `http://localhost:8081`. Its tests use Testcontainers, so Docke
 - [x] Orders API (`/orders`)
 - [x] Traffic generator
 - [x] Collect metrics with Micrometer + Prometheus
-- [ ] Predict failures (trend lines + anomaly detection)
+- [x] Predict leaks with a trend line (low points → minutes until the pool is full), proven in a live leak test on December 8, 2026: warned about 8 minutes before failure
+- [x] Store each warning in Sentinel's own PostgreSQL and score it (Correct, Inaccurate, False alarm, Missed)
+- [ ] Target "effectively full" (Little's Law) instead of the whole pool
+- [ ] Tell leaks, slow queries and heavy traffic apart
+- [ ] Anomaly detection
 - [ ] Alerts and Grafana dashboard
 - [ ] Phase 2: show where in the code a leak comes from (HikariCP leak detection)
 - [ ] CI with GitHub Actions
