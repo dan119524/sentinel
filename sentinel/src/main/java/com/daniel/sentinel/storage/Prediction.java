@@ -43,6 +43,15 @@ public class Prediction {
         this.clearedAt = at;
     }
 
+    public void score(Outcome outcome, Instant actualFailureAt) {
+        this.outcome = outcome;
+        this.actualFailureAt = actualFailureAt;
+    }
+
+    public boolean isActive() {
+        return clearedAt == null && outcome == null;
+    }
+
     public Long getId() {
         return id;
     }

@@ -7,4 +7,6 @@ import java.util.List;
 public interface PredictionRepository extends JpaRepository<Prediction, Long> {
 
     List<Prediction> findByClearedAtIsNullAndOutcomeIsNull();
+
+    List<Prediction> findByOutcomeIsNullOrderByMadeAt();
 }

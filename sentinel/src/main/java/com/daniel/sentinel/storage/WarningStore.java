@@ -5,6 +5,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 
 @Service
 public class WarningStore {
@@ -33,5 +34,15 @@ public class WarningStore {
     @Transactional
     public void warningCleared(Instant now) {
         predictions.findByClearedAtIsNullAndOutcomeIsNull().forEach(prediction -> prediction.clear(now));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Prediction> unscored() {
+        return predictions.findByOutcomeIsNullOrderByMadeAt();
+    }
+
+    @Transactional
+    public void score(Long predictionId, Outcome outcome, Instant actualFailureAt) {
+        predictions.findById(predictionId).ifPresent(prediction -> prediction.score(outcome, actualFailureAt));
     }
 }

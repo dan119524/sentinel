@@ -70,6 +70,14 @@ class WarningTrackerTest {
     }
 
     @Test
+    void anEndedWarningWarnsAgainOnTheNextBadForecast() {
+        tracker.onForecast(SOON);
+        tracker.end();
+
+        assertThat(tracker.onForecast(SOON)).isEqualTo(Event.STARTED);
+    }
+
+    @Test
     void warnsAgainAfterClearing() {
         tracker.onForecast(SOON);
         tracker.onForecast(LATER);
