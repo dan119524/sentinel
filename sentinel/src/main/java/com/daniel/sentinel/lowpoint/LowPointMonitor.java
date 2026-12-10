@@ -25,6 +25,7 @@ public class LowPointMonitor {
 
     private static final String LOW_POINT_QUERY = "max(min_over_time(hikaricp_connections_active[2m]))";
     private static final String POOL_SIZE_QUERY = "max(hikaricp_connections_max)";
+    private static final String APP_UP_QUERY = "min(up{job=\"monitor-demo\"})";
     private static final Duration STEP = Duration.ofSeconds(30);
 
     private static final Logger log = LoggerFactory.getLogger(LowPointMonitor.class);
@@ -33,6 +34,7 @@ public class LowPointMonitor {
     private final Duration lookback;
     private final WarningTracker warnings;
     private final WarningStore store;
+    private boolean appWasDown;
 
     public LowPointMonitor(PrometheusClient prometheus,
                            WarningStore store,
@@ -49,6 +51,9 @@ public class LowPointMonitor {
     public void logLowPoints() {
         Instant end = Instant.now();
         try {
+            if (appIsDown()) {
+                return;
+            }
             List<Point> lowPoints = prometheus.queryRange(LOW_POINT_QUERY, end.minus(lookback), end, STEP);
             if (lowPoints.isEmpty()) {
                 log.info("No connection data from the app in the last {}m", lookback.toMinutes());
@@ -93,6 +98,20 @@ public class LowPointMonitor {
         } catch (RestClientException e) {
             log.warn("Could not read from Prometheus: {}", e.getMessage());
         }
+    }
+
+    private boolean appIsDown() {
+        OptionalDouble up = prometheus.query(APP_UP_QUERY);
+        boolean down = up.isPresent() && up.getAsDouble() == 0;
+        if (down && !appWasDown) {
+            log.warn("App is not answering Prometheus (up == 0); skipping the forecast");
+        } else if (down) {
+            log.info("App is still not answering Prometheus (up == 0); skipping the forecast");
+        } else if (appWasDown) {
+            log.info("App is answering Prometheus again");
+        }
+        appWasDown = down;
+        return down;
     }
 
     public void endWarning() {
