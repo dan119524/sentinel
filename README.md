@@ -186,7 +186,7 @@ docker compose up -d
 ./mvnw spring-boot:run
 ```
 
-The app runs at `http://localhost:8080`.
+The app runs at `http://localhost:8080`. Its metrics and health endpoints (`/actuator`) run on a separate port, `http://localhost:8082`, with their own threads, so Prometheus can still read them when the app's request threads are all stuck waiting for database connections.
 
 Then start Sentinel, which has its own PostgreSQL on port 5433 to store its warnings:
 
