@@ -23,7 +23,9 @@ import java.util.stream.Collectors;
 @Component
 public class LowPointMonitor {
 
-    private static final String LOW_POINT_QUERY = "max(min_over_time(hikaricp_connections_active[2m]))";
+    private static final Duration LOW_POINT_WINDOW = Duration.ofMinutes(2);
+    private static final String LOW_POINT_QUERY =
+            "max(min_over_time(hikaricp_connections_active[" + LOW_POINT_WINDOW.toMinutes() + "m]))";
     private static final String POOL_SIZE_QUERY = "max(hikaricp_connections_max)";
     private static final String APP_UP_QUERY = "min(up{job=\"monitor-demo\"})";
     private static final Duration STEP = Duration.ofSeconds(30);
@@ -78,7 +80,7 @@ public class LowPointMonitor {
             }
 
             double lowPoint = lowPoints.get(lowPoints.size() - 1).value();
-            OptionalDouble minutesLeft = Forecast.minutesLeft(lowPoint, poolSize.getAsDouble(), slope.getAsDouble());
+            OptionalDouble minutesLeft = Forecast.minutesLeft(lowPoint, poolSize.getAsDouble(), slope.getAsDouble(), LOW_POINT_WINDOW);
             String forecast = describe(minutesLeft, lowPoint, poolSize.getAsDouble(), slope.getAsDouble());
 
             switch (warnings.onForecast(minutesLeft)) {

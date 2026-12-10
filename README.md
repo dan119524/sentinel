@@ -103,6 +103,8 @@ For example, if the busy period needs 2 connections on average, Sentinel plans f
 
 The first version of Sentinel forecasts when the whole pool is full (`hikaricp_connections_max`), which matched the first test, where requests only failed at 10 leaked connections. The "effectively full" target comes in a later step, for traffic heavy enough that one free connection isn't enough.
 
+Each low point is the lowest value over the previous 2 minutes, so it describes the pool as it was about 2 minutes earlier. Sentinel takes those 2 minutes off its forecast. Replaying the December 8 leak test, this moved the first warning from 1.4 minutes late to 0.5 minutes early.
+
 The simpler option, measuring the busy period as the peak minus the low point, would fail at the worst moment. Once the pool is nearly full, the peak can't go above 10, so the busy period would look smaller exactly when the danger is highest.
 
 ### What the alert tells the engineer
