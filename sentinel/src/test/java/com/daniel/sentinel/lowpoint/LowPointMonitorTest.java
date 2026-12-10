@@ -49,6 +49,36 @@ class LowPointMonitorTest {
     }
 
     @Test
+    void saysTheAppIsNotAnsweringInsteadOfForecasting(CapturedOutput output) {
+        when(prometheus.query("min(up{job=\"monitor-demo\"})")).thenReturn(OptionalDouble.of(0));
+        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains("WARN")
+                .contains("App is not answering Prometheus (up == 0); skipping the forecast")
+                .doesNotContain("No pool size")
+                .doesNotContain("Low points");
+    }
+
+    @Test
+    void warnsOnceThatTheAppIsDownThenSaysWhenItIsBack(CapturedOutput output) {
+        when(prometheus.query("min(up{job=\"monitor-demo\"})"))
+                .thenReturn(OptionalDouble.of(0), OptionalDouble.of(0), OptionalDouble.of(1));
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+        monitor.logLowPoints();
+        monitor.logLowPoints();
+        monitor.logLowPoints();
+
+        assertThat(output.getOut().split("App is not answering", -1)).hasSize(2);
+        assertThat(output).contains("App is still not answering Prometheus")
+                .contains("App is answering Prometheus again")
+                .contains("Forecast: stable");
+    }
+
+    @Test
     void readsTheLowPointAsOneSeriesEvenIfPrometheusHasSeveral() {
         givenLowPoints();
 
