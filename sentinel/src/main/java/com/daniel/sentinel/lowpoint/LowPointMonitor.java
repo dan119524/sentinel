@@ -23,8 +23,8 @@ import java.util.stream.Collectors;
 @Component
 public class LowPointMonitor {
 
-    private static final String LOW_POINT_QUERY = "min_over_time(hikaricp_connections_active[2m])";
-    private static final String POOL_SIZE_QUERY = "hikaricp_connections_max";
+    private static final String LOW_POINT_QUERY = "max(min_over_time(hikaricp_connections_active[2m]))";
+    private static final String POOL_SIZE_QUERY = "max(hikaricp_connections_max)";
     private static final Duration STEP = Duration.ofSeconds(30);
 
     private static final Logger log = LoggerFactory.getLogger(LowPointMonitor.class);

@@ -21,6 +21,7 @@ import static org.mockito.AdditionalMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -48,9 +49,18 @@ class LowPointMonitorTest {
     }
 
     @Test
+    void readsTheLowPointAsOneSeriesEvenIfPrometheusHasSeveral() {
+        givenLowPoints();
+
+        monitor.logLowPoints();
+
+        verify(prometheus).queryRange(eq("max(min_over_time(hikaricp_connections_active[2m]))"), any(), any(), any());
+    }
+
+    @Test
     void savesTheWarningOnceWhenItStarts() {
         givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
-        when(prometheus.query("hikaricp_connections_max")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
 
         monitor.logLowPoints();
         monitor.logLowPoints();
@@ -63,7 +73,7 @@ class LowPointMonitorTest {
         List<Point> filling = points(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
         List<Point> flat = points(6, 6, 6, 6, 6, 6, 6, 6, 6);
         when(prometheus.queryRange(anyString(), any(), any(), any())).thenReturn(filling, flat, flat, flat);
-        when(prometheus.query("hikaricp_connections_max")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
 
         for (int tick = 0; tick < 4; tick++) {
             monitor.logLowPoints();
@@ -77,7 +87,7 @@ class LowPointMonitorTest {
         when(store.hasActiveWarning()).thenReturn(true);
         LowPointMonitor restarted = newMonitor();
         givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
-        when(prometheus.query("hikaricp_connections_max")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
 
         restarted.logLowPoints();
 
@@ -90,7 +100,7 @@ class LowPointMonitorTest {
     @Test
     void stillWarnsWhenTheDatabaseIsDown(CapturedOutput output) {
         givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
-        when(prometheus.query("hikaricp_connections_max")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
         when(store.warningStarted(any(), anyDouble(), anyDouble(), anyDouble()))
                 .thenThrow(new DataAccessResourceFailureException("sentinel-db is down"));
 
@@ -103,7 +113,7 @@ class LowPointMonitorTest {
     @Test
     void forecastsWithoutWarningWhenFailureIsFarAway(CapturedOutput output) {
         givenLowPoints(0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2);
-        when(prometheus.query("hikaricp_connections_max")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
 
         monitor.logLowPoints();
 
@@ -114,7 +124,7 @@ class LowPointMonitorTest {
     @Test
     void warnsWhenThePoolIsFullWithinTenMinutes(CapturedOutput output) {
         givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
-        when(prometheus.query("hikaricp_connections_max")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
 
         monitor.logLowPoints();
         monitor.logLowPoints();
@@ -127,7 +137,7 @@ class LowPointMonitorTest {
     @Test
     void saysStableWhenThePoolIsNotFilling(CapturedOutput output) {
         givenLowPoints(3, 3, 3, 3, 3, 3, 3, 3, 3);
-        when(prometheus.query("hikaricp_connections_max")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
 
         monitor.logLowPoints();
 
@@ -139,7 +149,7 @@ class LowPointMonitorTest {
         List<Point> filling = points(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
         when(prometheus.queryRange(anyString(), any(), any(), any()))
                 .thenReturn(filling, List.of(), List.of(), List.of(), filling);
-        when(prometheus.query("hikaricp_connections_max")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
 
         for (int tick = 0; tick < 5; tick++) {
             monitor.logLowPoints();

@@ -82,7 +82,11 @@ public class ScoringJob {
     }
 
     private static String describe(Prediction prediction, Optional<Instant> failureAt) {
-        String predicted = minutes(Duration.between(prediction.getMadeAt(), prediction.getPredictedFailureAt()));
+        Duration window = Duration.between(prediction.getMadeAt(), prediction.getPredictedFailureAt());
+        String predicted = minutes(window);
+        if (window.isZero() || window.isNegative()) {
+            return "warned with " + predicted + " min left, too late to act";
+        }
         if (failureAt.isEmpty()) {
             return "predicted " + predicted + " min, no failure within "
                     + minutes(Duration.between(prediction.getMadeAt(),

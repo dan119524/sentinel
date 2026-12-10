@@ -62,6 +62,14 @@ class ScoringTest {
     }
 
     @Test
+    void aWarningWithNoTimeLeftIsMissedNotAFalseAlarm() {
+        assertThat(Scoring.score(MADE_AT, MADE_AT, Optional.empty(), MADE_AT.plusSeconds(30)))
+                .contains(Outcome.MISSED);
+        assertThat(Scoring.score(MADE_AT, MADE_AT, Optional.of(MADE_AT), MADE_AT))
+                .contains(Outcome.MISSED);
+    }
+
+    @Test
     void yesterdaysLeakTestIsCorrect() {
         Instant madeAt = Instant.parse("2026-12-08T23:56:17.114Z");
         Instant predicted = Instant.parse("2026-12-09T00:05:57.965Z");
