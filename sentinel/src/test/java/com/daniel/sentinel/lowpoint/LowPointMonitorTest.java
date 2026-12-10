@@ -95,7 +95,7 @@ class LowPointMonitorTest {
         monitor.logLowPoints();
         monitor.logLowPoints();
 
-        verify(store, times(1)).warningStarted(any(), eq(4.0, 1e-9), eq(6.0, 1e-9), eq(1.0, 1e-9));
+        verify(store, times(1)).warningStarted(any(), eq(2.0, 1e-9), eq(6.0, 1e-9), eq(1.0, 1e-9));
     }
 
     @Test
@@ -122,7 +122,7 @@ class LowPointMonitorTest {
         restarted.logLowPoints();
 
         assertThat(output).contains("Resumed an active warning from the database")
-                .contains("Warning active: pool full in 4.0 min")
+                .contains("Warning active: pool full in 2.0 min")
                 .doesNotContain("WARN");
         verify(store, never()).warningStarted(any(), anyDouble(), anyDouble(), anyDouble());
     }
@@ -136,7 +136,7 @@ class LowPointMonitorTest {
 
         monitor.logLowPoints();
 
-        assertThat(output).contains("Warning: pool full in 4.0 min")
+        assertThat(output).contains("Warning: pool full in 2.0 min")
                 .contains("Could not save the warning");
     }
 
@@ -147,7 +147,7 @@ class LowPointMonitorTest {
 
         monitor.logLowPoints();
 
-        assertThat(output).contains("Forecast: pool full in 16.0 min (low point 2 of 10, slope +0.50/min)")
+        assertThat(output).contains("Forecast: pool full in 14.0 min (low point 2 of 10, slope +0.50/min)")
                 .doesNotContain("WARN");
     }
 
@@ -160,8 +160,8 @@ class LowPointMonitorTest {
         monitor.logLowPoints();
 
         assertThat(output).contains("WARN")
-                .contains("Warning: pool full in 4.0 min (low point 6 of 10, slope +1.00/min)")
-                .contains("Warning active: pool full in 4.0 min");
+                .contains("Warning: pool full in 2.0 min (low point 6 of 10, slope +1.00/min)")
+                .contains("Warning active: pool full in 2.0 min");
     }
 
     @Test
@@ -185,7 +185,7 @@ class LowPointMonitorTest {
             monitor.logLowPoints();
         }
 
-        assertThat(output).contains("Warning active: pool full in 4.0 min")
+        assertThat(output).contains("Warning active: pool full in 2.0 min")
                 .doesNotContain("Warning cleared");
     }
 
