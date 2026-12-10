@@ -95,6 +95,8 @@ public class LowPointMonitor {
                     log.info("Warning cleared: {}", forecast);
                     saveClear(end);
                 }
+                case HELD -> log.info("Failure already scored, holding the next warning until {} clear ticks: {}",
+                        WarningTracker.CLEAR_TICKS, forecast);
                 case NONE -> log.info("Forecast: {}", forecast);
             }
         } catch (RestClientException e) {
