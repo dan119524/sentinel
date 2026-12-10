@@ -51,6 +51,32 @@ class WarningStoreTest {
     }
 
     @Test
+    void aScoredPredictionIsSavedAndNoLongerActiveOrUnscored() {
+        Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5);
+        Instant failure = NOW.plusSeconds(500);
+
+        store.score(saved.getId(), Outcome.MISSED, failure);
+
+        Prediction scored = predictions.findById(saved.getId()).orElseThrow();
+        assertThat(scored.getOutcome()).isEqualTo(Outcome.MISSED);
+        assertThat(scored.getActualFailureAt()).isEqualTo(failure);
+        assertThat(store.hasActiveWarning()).isFalse();
+        assertThat(store.unscored()).isEmpty();
+        predictions.flush();
+    }
+
+    @Test
+    void everyOutcomeIsAllowedByTheDatabase() {
+        for (Outcome outcome : Outcome.values()) {
+            Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5);
+            store.score(saved.getId(), outcome, null);
+            predictions.flush();
+        }
+
+        assertThat(predictions.findAll()).extracting(Prediction::getOutcome).containsExactly(Outcome.values());
+    }
+
+    @Test
     void aClearedWarningIsNoLongerActive() {
         Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5);
         Instant later = NOW.plusSeconds(90);

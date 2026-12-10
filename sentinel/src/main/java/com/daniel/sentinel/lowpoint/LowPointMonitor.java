@@ -95,6 +95,11 @@ public class LowPointMonitor {
         }
     }
 
+    public void endWarning() {
+        warnings.end();
+        log.info("Warning ended: its prediction has been scored");
+    }
+
     private void resumeActiveWarning() {
         try {
             if (store.hasActiveWarning()) {
