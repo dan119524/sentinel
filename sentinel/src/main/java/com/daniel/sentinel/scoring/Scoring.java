@@ -19,6 +19,10 @@ public final class Scoring {
                                           Optional<Instant> failureAt, Instant now) {
         long window = Duration.between(madeAt, predictedFailureAt).toMillis();
 
+        if (window <= 0) {
+            return Optional.of(Outcome.MISSED);
+        }
+
         if (failureAt.isEmpty()) {
             return now.isBefore(deadline(madeAt, predictedFailureAt))
                     ? Optional.empty()

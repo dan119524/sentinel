@@ -88,6 +88,19 @@ class ScoringJobTest {
     }
 
     @Test
+    void aWarningRaisedWhenThePoolIsAlreadyFullIsScoredMissed(CapturedOutput output) {
+        Prediction tooLate = new Prediction(MADE_AT, MADE_AT, 10, 0.5);
+        ReflectionTestUtils.setField(tooLate, "id", 2L);
+        when(store.unscored()).thenReturn(List.of(tooLate));
+        when(failures.firstFailure(any(), any())).thenReturn(Optional.empty());
+
+        jobAt(MADE_AT.plusSeconds(30)).scorePredictions();
+
+        verify(store).score(2L, Outcome.MISSED, null);
+        assertThat(output).contains("Prediction 2 scored MISSED (warned with 0.0 min left, too late to act)");
+    }
+
+    @Test
     void doesNotEndTheWarningWhenScoringAnAlreadyClearedPrediction() {
         Prediction cleared = prediction(1);
         cleared.clear(MADE_AT.plusSeconds(120));
