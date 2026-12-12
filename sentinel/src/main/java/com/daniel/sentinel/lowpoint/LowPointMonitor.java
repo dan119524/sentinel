@@ -17,6 +17,7 @@ import org.springframework.web.client.RestClientException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.stream.Collectors;
 
@@ -66,7 +67,8 @@ public class LowPointMonitor {
                     .collect(Collectors.joining(", "));
             log.info("Low points (last {}m, {} points): {}", lookback.toMinutes(), lowPoints.size(), values);
 
-            OptionalDouble slope = Trend.slopePerMinute(lowPoints);
+            Optional<Trend.Line> line = Trend.fit(lowPoints);
+            OptionalDouble slope = line.map(l -> OptionalDouble.of(l.slopePerMinute())).orElse(OptionalDouble.empty());
             if (slope.isEmpty()) {
                 log.info("Not enough data for a slope ({} of {} points)", lowPoints.size(), Trend.MIN_POINTS);
                 return;
@@ -80,7 +82,8 @@ public class LowPointMonitor {
             }
 
             double lowPoint = lowPoints.get(lowPoints.size() - 1).value();
-            OptionalDouble minutesLeft = Forecast.minutesLeft(lowPoint, poolSize.getAsDouble(), slope.getAsDouble(), LOW_POINT_WINDOW);
+            OptionalDouble minutesLeft = Forecast.minutesLeft(
+                    line.get().latest(), poolSize.getAsDouble(), slope.getAsDouble(), LOW_POINT_WINDOW);
             String forecast = describe(minutesLeft, lowPoint, poolSize.getAsDouble(), slope.getAsDouble());
 
             switch (warnings.onForecast(minutesLeft)) {
