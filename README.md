@@ -93,7 +93,7 @@ It uses **Little's Law**:
 
 > **connections needed = requests per second during the busy period × average seconds each request holds a connection**
 
-Sentinel multiplies the two in one step: it adds up the seconds that returned connections were held, per second (`rate(hikaricp_connections_usage_seconds_sum[1m])`). These records come only from returned connections, so they aren't capped by the pool size, and leaked connections don't count. It takes the busiest minute of the last hour (`sentinel.forecast.busy-window=1h`), so a quiet moment right now doesn't hide the next rush.
+Sentinel multiplies the two in one step: it adds up the seconds that returned connections were held, per second (`rate(hikaricp_connections_usage_seconds_sum[1m])`). These records come only from returned connections, so they aren't capped by the pool size, and leaked connections don't count. It takes a busy minute of the last hour (`sentinel.forecast.busy-window=1h`), so a quiet moment right now doesn't hide the next rush: the 90th percentile of the minutes, not the single busiest one (see below).
 
 Connections come in whole numbers, so Sentinel rounds up: a busy period needing 2.3 connections on average needs 3 free ones. It always keeps at least 1 free, since a request can't run without one. The pool fails when the leak leaves fewer free connections than that, so:
 
@@ -107,6 +107,17 @@ For example, with a pool of 10:
 | 2.3 | 3 | 8 leaked connections |
 
 An earlier plan added a safety margin of 1 connection on top of the average, which gave 10 − (0.24 + 1) ≈ 8.8 for the leak tests. That would have warned about 2.4 minutes early, enough for the warning to be scored inaccurate, while the pool really failed at 10. Rounding up to whole connections matches what happened.
+
+#### One strange minute must not decide
+
+A connection's hold time is only recorded when it comes back. In the first slow-query test (December 11), the 10 connections leaked in the leak test half an hour earlier came back in the same minute, after about 20 minutes each. That one minute looked like 215 connections were needed, so taking the busiest minute of the hour gave a target of 10 − 215 + 1 = −205, and Sentinel warned "full in 0 minutes" while 8 connections were still free. The same minute pushed the average "normal" hold time to 366 ms, so the slowdown it was meant to catch looked normal.
+
+Sentinel now uses typical minutes instead:
+
+- **Connections needed:** the 90th percentile of the last hour's minutes. A spike of a minute or two is ignored, while a real busy period of several minutes still counts. In that test it gives 0.19 instead of 215.
+- **Normal hold time:** the median minute of the hour before (3.9 ms instead of 366 ms in that test).
+
+As a safety net, Sentinel checks the target against what it can see. If the trend line is already past the target but the worst wait is still under 3 seconds, the pool can't really be effectively full, so the traffic number must be wrong. Sentinel then logs `Traffic data looks wrong` and uses the whole pool as the target.
 
 Each low point is the lowest value over the previous 2 minutes, so it describes the pool as it was about 2 minutes earlier. Sentinel takes those 2 minutes off its forecast. Replaying the December 8 leak test, this moved the first warning from 1.4 minutes late to 0.5 minutes early.
 
@@ -139,13 +150,13 @@ Sentinel reads two signals together, the way a doctor reads two charts.
 
 The difference matters because the fixes are completely different: a leak is a bug in the code, while slow queries need database tuning.
 
-Sentinel tells a leak from slow queries when a warning starts, since both make the low points rise. It compares the average time returned connections were held in the last 6 minutes with the average over the hour before that:
+Sentinel tells a leak from slow queries when a warning starts, since both make the low points rise. It compares the average time returned connections were held in the last 6 minutes with the median minute of the hour before that:
 
 - **At least 2× the hour before:** slow queries.
 - **Less than that:** a leak.
 - **No hold times for the hour before yet** (for example, the app has just started): unknown.
 
-Comparing the app with its own past works for any app, while a fixed limit such as "over 50 ms is slow" would be wrong for apps whose queries are naturally longer. The answer goes at the end of the warning, for example `looks like a leak (hold time 4.0 ms, normal 5.3 ms)` (what Sentinel would have said in the December 11 leak test), and is saved with the prediction (`problem`: LEAK, SLOW_QUERIES or UNKNOWN), so the diagnoses can be checked later.
+Comparing the app with its own past works for any app, while a fixed limit such as "over 50 ms is slow" would be wrong for apps whose queries are naturally longer. The answer goes at the end of the warning, for example `looks like a leak (hold time 4.0 ms, normal 5.0 ms)` (what Sentinel would have said in the December 11 leak test), and is saved with the prediction (`problem`: LEAK, SLOW_QUERIES or UNKNOWN), so the diagnoses can be checked later.
 
 Heavy traffic is not diagnosed yet. Its low points fall back to normal, so it never starts a warning; catching it needs its own signal, which comes in a later step.
 
