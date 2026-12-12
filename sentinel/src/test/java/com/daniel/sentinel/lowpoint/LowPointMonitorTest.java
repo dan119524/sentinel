@@ -57,7 +57,8 @@ class LowPointMonitorTest {
     }
 
     private LowPointMonitor newMonitor() {
-        return new LowPointMonitor(prometheus, store, Duration.ofMinutes(6), Duration.ofMinutes(10), Duration.ofHours(1));
+        return new LowPointMonitor(prometheus, store, Duration.ofMinutes(6), Duration.ofMinutes(10), Duration.ofHours(1),
+                Duration.ZERO);
     }
 
     @Test
@@ -215,14 +216,55 @@ class LowPointMonitorTest {
     }
 
     @Test
-    void onlyAStartingWarningReadsHoldTimes() {
-        givenLowPoints(0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2);
+    void readsHoldTimesOnceATickEvenWhenAWarningStarts() {
+        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
         when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        givenHoldTimes(0.004, 0.004);
 
         monitor.logLowPoints();
 
-        verify(prometheus, never()).query(HOLD_TIME_NOW);
-        verify(prometheus, never()).query(HOLD_TIME_NORMAL);
+        verify(prometheus, times(1)).query(HOLD_TIME_NOW);
+        verify(prometheus, times(1)).query(HOLD_TIME_NORMAL);
+    }
+
+    @Test
+    void warnsOnceWhenQueriesStaySlowEvenIfThePoolIsFine(CapturedOutput output) {
+        givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        givenHoldTimes(0.5, 0.006);
+
+        monitor.logLowPoints();
+        monitor.logLowPoints();
+
+        assertThat(output.getOut().split("WARN", -1)).hasSize(2);
+        assertThat(output).contains("Queries are slower: hold time 500.0 ms, normal 6.0 ms "
+                        + "(2x normal or more for 0 min)")
+                .contains("Queries still slower: hold time 500.0 ms, normal 6.0 ms")
+                .contains("Forecast: stable");
+    }
+
+    @Test
+    void saysWhenQueriesAreBackToNormal(CapturedOutput output) {
+        givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query(HOLD_TIME_NOW)).thenReturn(OptionalDouble.of(0.5), OptionalDouble.of(0.006));
+        when(prometheus.query(HOLD_TIME_NORMAL)).thenReturn(OptionalDouble.of(0.006));
+
+        monitor.logLowPoints();
+        monitor.logLowPoints();
+
+        assertThat(output).contains("Queries are back to normal: hold time 6.0 ms, normal 6.0 ms");
+    }
+
+    @Test
+    void normalQueriesSayNothingAboutSlowdowns(CapturedOutput output) {
+        givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        givenHoldTimes(0.006, 0.006);
+
+        monitor.logLowPoints();
+
+        assertThat(output).doesNotContain("Queries");
     }
 
     @Test
