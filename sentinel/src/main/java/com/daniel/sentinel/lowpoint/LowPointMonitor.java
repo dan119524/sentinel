@@ -100,7 +100,7 @@ public class LowPointMonitor {
                 case NONE -> log.info("Forecast: {}", forecast);
             }
         } catch (RestClientException e) {
-            log.warn("Could not read from Prometheus: {}", e.getMessage());
+            log.warn("Could not read from Prometheus: {}", PrometheusClient.describe(e));
         }
     }
 
