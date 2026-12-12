@@ -22,6 +22,31 @@ class TrendTest {
     }
 
     @Test
+    void theFittedLineOfAStraightRiseEndsAtTheLastPoint() {
+        List<Point> points = everyThirtySeconds(0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4);
+
+        assertThat(Trend.fit(points)).hasValueSatisfying(line -> {
+            assertThat(line.slopePerMinute()).isCloseTo(1.0, within(1e-9));
+            assertThat(line.latest()).isCloseTo(4.0, within(1e-9));
+        });
+    }
+
+    @Test
+    void theFittedLineSmoothsAStepThatJustHappened() {
+        List<Point> points = everyThirtySeconds(0, 0, 0, 0, 1, 1, 1, 1, 2);
+
+        assertThat(Trend.fit(points)).hasValueSatisfying(line -> {
+            assertThat(line.slopePerMinute()).isCloseTo(7.0 / 15, within(1e-9));
+            assertThat(line.latest()).isCloseTo(1.6, within(1e-9));
+        });
+    }
+
+    @Test
+    void noLineFromTooFewPoints() {
+        assertThat(Trend.fit(everyThirtySeconds(0, 1, 2, 3, 4, 5, 6, 7))).isEmpty();
+    }
+
+    @Test
     void aFlatLineHasNoSlope() {
         List<Point> points = everyThirtySeconds(3, 3, 3, 3, 3, 3, 3, 3, 3);
 

@@ -105,6 +105,8 @@ The first version of Sentinel forecasts when the whole pool is full (`hikaricp_c
 
 Each low point is the lowest value over the previous 2 minutes, so it describes the pool as it was about 2 minutes earlier. Sentinel takes those 2 minutes off its forecast. Replaying the December 8 leak test, this moved the first warning from 1.4 minutes late to 0.5 minutes early.
 
+The low points rise in steps, one per cycle, so the latest point jumps right after each step and then sits still while time passes. Sentinel therefore measures where the pool is now from the fitted trend line, not from the latest point. Replaying the three leak tests, this cut the tick-to-tick swing of the forecast by about 30%.
+
 The simpler option, measuring the busy period as the peak minus the low point, would fail at the worst moment. Once the pool is nearly full, the peak can't go above 10, so the busy period would look smaller exactly when the danger is highest.
 
 ### What the alert tells the engineer

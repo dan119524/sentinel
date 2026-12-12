@@ -170,6 +170,16 @@ class LowPointMonitorTest {
     }
 
     @Test
+    void forecastsFromTheFittedLineNotTheStepThatJustHappened(CapturedOutput output) {
+        givenLowPoints(0, 0, 0, 0, 1, 1, 1, 1, 2);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains("Forecast: pool full in 16.0 min (low point 2 of 10, slope +0.47/min)");
+    }
+
+    @Test
     void forecastsWithoutWarningWhenFailureIsFarAway(CapturedOutput output) {
         givenLowPoints(0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2);
         when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
