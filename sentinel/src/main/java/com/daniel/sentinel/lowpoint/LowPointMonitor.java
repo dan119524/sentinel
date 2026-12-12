@@ -32,6 +32,7 @@ public class LowPointMonitor {
             "max(min_over_time(hikaricp_connections_active[" + LOW_POINT_WINDOW.toMinutes() + "m]))";
     private static final String POOL_SIZE_QUERY = "max(hikaricp_connections_max)";
     private static final String APP_UP_QUERY = "min(up{job=\"monitor-demo\"})";
+    private static final String WORST_WAIT_QUERY = "max(hikaricp_connections_acquire_seconds_max)";
     private static final Duration STEP = Duration.ofSeconds(30);
     private static final Duration NORMAL_HOLD_WINDOW = Duration.ofHours(1);
 
@@ -54,12 +55,11 @@ public class LowPointMonitor {
         this.prometheus = prometheus;
         this.store = store;
         this.lookback = lookback;
-        this.connectionsNeededQuery = "max_over_time(sum(rate(hikaricp_connections_usage_seconds_sum[1m]))["
+        this.connectionsNeededQuery = "quantile_over_time(0.9, sum(rate(hikaricp_connections_usage_seconds_sum[1m]))["
                 + busyWindow.toMinutes() + "m:30s])";
-        String recent = "[" + lookback.toMinutes() + "m]";
-        String hourBefore = "[" + NORMAL_HOLD_WINDOW.toMinutes() + "m] offset " + lookback.toMinutes() + "m";
-        this.holdTimeNowQuery = holdTimeQuery(recent);
-        this.holdTimeNormalQuery = holdTimeQuery(hourBefore);
+        this.holdTimeNowQuery = holdTimeQuery("[" + lookback.toMinutes() + "m]");
+        this.holdTimeNormalQuery = "quantile_over_time(0.5, (" + holdTimeQuery("[1m]") + " > 0)["
+                + NORMAL_HOLD_WINDOW.toMinutes() + "m:30s] offset " + lookback.toMinutes() + "m)";
         this.warnings = new WarningTracker(warnWithin);
         resumeActiveWarning();
     }
@@ -96,7 +96,8 @@ public class LowPointMonitor {
             }
 
             OptionalDouble connectionsNeeded = prometheus.query(connectionsNeededQuery);
-            double failsAt = EffectivelyFull.at(poolSize.getAsDouble(), connectionsNeeded);
+            double failsAt = checkedTarget(
+                    EffectivelyFull.at(poolSize.getAsDouble(), connectionsNeeded), poolSize.getAsDouble(), line.get());
 
             double lowPoint = lowPoints.get(lowPoints.size() - 1).value();
             OptionalDouble minutesLeft = Forecast.minutesLeft(
@@ -171,6 +172,19 @@ public class LowPointMonitor {
         } catch (DataAccessException e) {
             log.error("Could not save that the warning cleared", e);
         }
+    }
+
+    private double checkedTarget(double target, double poolSize, Trend.Line line) {
+        if (target >= poolSize || line.latest() < target) {
+            return target;
+        }
+        OptionalDouble worstWait = prometheus.query(WORST_WAIT_QUERY);
+        if (!EffectivelyFull.contradicted(target, poolSize, line.latest(), worstWait)) {
+            return target;
+        }
+        log.info("Traffic data looks wrong (fails at {} of {}, but the worst wait is {} s); using the whole pool",
+                (long) target, (long) poolSize, String.format("%.2f", worstWait.orElse(0)));
+        return poolSize;
     }
 
     private static String holdTimeQuery(String range) {

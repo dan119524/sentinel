@@ -1,5 +1,6 @@
 package com.daniel.sentinel.scoring;
 
+import com.daniel.sentinel.forecast.EffectivelyFull;
 import com.daniel.sentinel.prometheus.Point;
 import com.daniel.sentinel.prometheus.PrometheusClient;
 import org.springframework.stereotype.Component;
@@ -13,7 +14,8 @@ import java.util.stream.Stream;
 @Component
 public class FailureDetector {
 
-    static final String SLOW_WAIT_QUERY = "max(hikaricp_connections_acquire_seconds_max) >= 3";
+    static final String SLOW_WAIT_QUERY =
+            "max(hikaricp_connections_acquire_seconds_max) >= " + (long) EffectivelyFull.FAILURE_WAIT_SECONDS;
     static final String UNREACHABLE_QUERY = "min(up{job=\"monitor-demo\"}) == 0";
     private static final Duration STEP = Duration.ofSeconds(15);
 

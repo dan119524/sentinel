@@ -38,8 +38,12 @@ class LowPointMonitorTest {
     private static final Instant START = Instant.ofEpochSecond(1796347800);
     private static final String HOLD_TIME_NOW = "sum(rate(hikaricp_connections_usage_seconds_sum[6m]))"
             + " / sum(rate(hikaricp_connections_usage_seconds_count[6m]))";
-    private static final String HOLD_TIME_NORMAL = "sum(rate(hikaricp_connections_usage_seconds_sum[60m] offset 6m))"
-            + " / sum(rate(hikaricp_connections_usage_seconds_count[60m] offset 6m))";
+    private static final String HOLD_TIME_NORMAL = "quantile_over_time(0.5, "
+            + "(sum(rate(hikaricp_connections_usage_seconds_sum[1m]))"
+            + " / sum(rate(hikaricp_connections_usage_seconds_count[1m])) > 0)[60m:30s] offset 6m)";
+    private static final String NEEDED =
+            "quantile_over_time(0.9, sum(rate(hikaricp_connections_usage_seconds_sum[1m]))[60m:30s])";
+    private static final String WORST_WAIT = "max(hikaricp_connections_acquire_seconds_max)";
 
     private PrometheusClient prometheus;
     private WarningStore store;
@@ -225,7 +229,7 @@ class LowPointMonitorTest {
     void heavyTrafficMovesTheTargetBeforeTheWholePool(CapturedOutput output) {
         givenLowPoints(0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4);
         when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
-        when(prometheus.query("max_over_time(sum(rate(hikaricp_connections_usage_seconds_sum[1m]))[60m:30s])"))
+        when(prometheus.query(NEEDED))
                 .thenReturn(OptionalDouble.of(2.3));
 
         monitor.logLowPoints();
@@ -235,10 +239,49 @@ class LowPointMonitorTest {
     }
 
     @Test
+    void aTargetTheLineHasPassedWithNoOneWaitingFallsBackToTheWholePool(CapturedOutput output) {
+        givenLowPoints(0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query(NEEDED)).thenReturn(OptionalDouble.of(215.25));
+        when(prometheus.query(WORST_WAIT)).thenReturn(OptionalDouble.of(0.004));
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains("Traffic data looks wrong (fails at -205 of 10, but the worst wait is 0.00 s); "
+                        + "using the whole pool")
+                .contains("Forecast: pool full in 14.0 min (low point 2, fails at 10 of 10, "
+                        + "busy period needs 215.25, slope +0.50/min)")
+                .doesNotContain("WARN");
+    }
+
+    @Test
+    void aTargetTheLineHasPassedWithRealWaitingIsKept(CapturedOutput output) {
+        givenLowPoints(0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query(NEEDED)).thenReturn(OptionalDouble.of(9.3));
+        when(prometheus.query(WORST_WAIT)).thenReturn(OptionalDouble.of(3.2));
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains("Warning: pool full in 0.0 min (low point 2, fails at 1 of 10")
+                .doesNotContain("Traffic data looks wrong");
+    }
+
+    @Test
+    void theWorstWaitIsOnlyReadWhenTheLineHasPassedTheTarget() {
+        givenLowPoints(0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+
+        monitor.logLowPoints();
+
+        verify(prometheus, never()).query(WORST_WAIT);
+    }
+
+    @Test
     void lightTrafficStillTargetsTheWholePool(CapturedOutput output) {
         givenLowPoints(0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2);
         when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
-        when(prometheus.query("max_over_time(sum(rate(hikaricp_connections_usage_seconds_sum[1m]))[60m:30s])"))
+        when(prometheus.query(NEEDED))
                 .thenReturn(OptionalDouble.of(0.24));
 
         monitor.logLowPoints();

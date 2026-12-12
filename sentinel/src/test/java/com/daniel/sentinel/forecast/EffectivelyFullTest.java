@@ -32,4 +32,29 @@ class EffectivelyFullTest {
     void missingTrafficDataFallsBackToThePool() {
         assertThat(EffectivelyFull.at(10, OptionalDouble.empty())).isEqualTo(10);
     }
+
+    @Test
+    void aLinePastTheTargetWithNoOneWaitingContradictsTheTarget() {
+        assertThat(EffectivelyFull.contradicted(-205, 10, 2, OptionalDouble.of(0.004))).isTrue();
+    }
+
+    @Test
+    void aLinePastTheTargetWithRealWaitingConfirmsTheTarget() {
+        assertThat(EffectivelyFull.contradicted(1, 10, 2, OptionalDouble.of(3.0))).isFalse();
+    }
+
+    @Test
+    void aLineBelowTheTargetIsNoContradiction() {
+        assertThat(EffectivelyFull.contradicted(8, 10, 4, OptionalDouble.of(0.004))).isFalse();
+    }
+
+    @Test
+    void theWholePoolIsNeverContradicted() {
+        assertThat(EffectivelyFull.contradicted(10, 10, 10, OptionalDouble.of(0.004))).isFalse();
+    }
+
+    @Test
+    void aLinePastTheTargetWithNoWaitDataContradictsTheTarget() {
+        assertThat(EffectivelyFull.contradicted(1, 10, 2, OptionalDouble.empty())).isTrue();
+    }
 }
