@@ -1,5 +1,6 @@
 package com.daniel.sentinel.lowpoint;
 
+import com.daniel.sentinel.diagnosis.Problem;
 import com.daniel.sentinel.prometheus.Point;
 import com.daniel.sentinel.prometheus.PrometheusClient;
 import com.daniel.sentinel.storage.WarningStore;
@@ -35,6 +36,10 @@ import static org.mockito.Mockito.when;
 class LowPointMonitorTest {
 
     private static final Instant START = Instant.ofEpochSecond(1796347800);
+    private static final String HOLD_TIME_NOW = "sum(rate(hikaricp_connections_usage_seconds_sum[6m]))"
+            + " / sum(rate(hikaricp_connections_usage_seconds_count[6m]))";
+    private static final String HOLD_TIME_NORMAL = "sum(rate(hikaricp_connections_usage_seconds_sum[60m] offset 6m))"
+            + " / sum(rate(hikaricp_connections_usage_seconds_count[60m] offset 6m))";
 
     private PrometheusClient prometheus;
     private WarningStore store;
@@ -111,7 +116,7 @@ class LowPointMonitorTest {
         monitor.logLowPoints();
         monitor.logLowPoints();
 
-        verify(store, times(1)).warningStarted(any(), anyDouble(), anyDouble(), anyDouble());
+        verify(store, times(1)).warningStarted(any(), anyDouble(), anyDouble(), anyDouble(), any());
         assertThat(output.getOut().split("WARN", -1)).hasSize(2);
         assertThat(output).contains("Failure already scored, holding the next warning");
     }
@@ -124,7 +129,7 @@ class LowPointMonitorTest {
         monitor.logLowPoints();
         monitor.logLowPoints();
 
-        verify(store, times(1)).warningStarted(any(), eq(2.0, 1e-9), eq(6.0, 1e-9), eq(1.0, 1e-9));
+        verify(store, times(1)).warningStarted(any(), eq(2.0, 1e-9), eq(6.0, 1e-9), eq(1.0, 1e-9), eq(Problem.UNKNOWN));
     }
 
     @Test
@@ -153,20 +158,67 @@ class LowPointMonitorTest {
         assertThat(output).contains("Resumed an active warning from the database")
                 .contains("Warning active: pool full in 2.0 min")
                 .doesNotContain("WARN");
-        verify(store, never()).warningStarted(any(), anyDouble(), anyDouble(), anyDouble());
+        verify(store, never()).warningStarted(any(), anyDouble(), anyDouble(), anyDouble(), any());
     }
 
     @Test
     void stillWarnsWhenTheDatabaseIsDown(CapturedOutput output) {
         givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
         when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
-        when(store.warningStarted(any(), anyDouble(), anyDouble(), anyDouble()))
+        when(store.warningStarted(any(), anyDouble(), anyDouble(), anyDouble(), any()))
                 .thenThrow(new DataAccessResourceFailureException("sentinel-db is down"));
 
         monitor.logLowPoints();
 
         assertThat(output).contains("Warning: pool full in 2.0 min")
                 .contains("Could not save the warning");
+    }
+
+    @Test
+    void aWarningWithNormalHoldTimeSaysLeakAndSavesIt(CapturedOutput output) {
+        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        givenHoldTimes(0.004, 0.004);
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains("Warning: pool full in 2.0 min (low point 6, fails at 10 of 10, no traffic data, "
+                + "slope +1.00/min), looks like a leak (hold time 4.0 ms, normal 4.0 ms)");
+        verify(store).warningStarted(any(), anyDouble(), anyDouble(), anyDouble(), eq(Problem.LEAK));
+    }
+
+    @Test
+    void aWarningWithDoubledHoldTimeSaysSlowQueriesAndSavesIt(CapturedOutput output) {
+        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        givenHoldTimes(0.250, 0.004);
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains("looks like slow queries (hold time 250.0 ms, normal 4.0 ms)");
+        verify(store).warningStarted(any(), anyDouble(), anyDouble(), anyDouble(), eq(Problem.SLOW_QUERIES));
+    }
+
+    @Test
+    void aWarningWithoutHoldTimeDataSaysUnknown(CapturedOutput output) {
+        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains("problem unknown (not enough hold time data)");
+        verify(store).warningStarted(any(), anyDouble(), anyDouble(), anyDouble(), eq(Problem.UNKNOWN));
+    }
+
+    @Test
+    void onlyAStartingWarningReadsHoldTimes() {
+        givenLowPoints(0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+
+        monitor.logLowPoints();
+
+        verify(prometheus, never()).query(HOLD_TIME_NOW);
+        verify(prometheus, never()).query(HOLD_TIME_NORMAL);
     }
 
     @Test
@@ -262,6 +314,11 @@ class LowPointMonitorTest {
         monitor.logLowPoints();
 
         assertThat(output).contains("No pool size from the app").doesNotContain("Forecast:");
+    }
+
+    private void givenHoldTimes(double now, double normal) {
+        when(prometheus.query(HOLD_TIME_NOW)).thenReturn(OptionalDouble.of(now));
+        when(prometheus.query(HOLD_TIME_NORMAL)).thenReturn(OptionalDouble.of(normal));
     }
 
     private void givenLowPoints(double... values) {

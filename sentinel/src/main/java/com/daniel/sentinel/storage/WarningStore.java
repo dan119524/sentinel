@@ -1,5 +1,6 @@
 package com.daniel.sentinel.storage;
 
+import com.daniel.sentinel.diagnosis.Problem;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,9 +25,10 @@ public class WarningStore {
     }
 
     @Transactional
-    public Prediction warningStarted(Instant now, double minutesLeft, double lowPoint, double slopePerMinute) {
+    public Prediction warningStarted(Instant now, double minutesLeft, double lowPoint, double slopePerMinute,
+                                     Problem problem) {
         Instant predictedFailureAt = now.plus(Duration.ofMillis(Math.round(minutesLeft * 60_000)));
-        Prediction prediction = predictions.save(new Prediction(now, predictedFailureAt, lowPoint, slopePerMinute));
+        Prediction prediction = predictions.save(new Prediction(now, predictedFailureAt, lowPoint, slopePerMinute, problem));
         alerts.save(new Alert(prediction, now));
         return prediction;
     }

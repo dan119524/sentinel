@@ -1,5 +1,6 @@
 package com.daniel.sentinel.storage;
 
+import com.daniel.sentinel.diagnosis.Problem;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -29,14 +30,19 @@ public class Prediction {
 
     private Instant actualFailureAt;
 
+    @Enumerated(EnumType.STRING)
+    private Problem problem;
+
     protected Prediction() {
     }
 
-    public Prediction(Instant madeAt, Instant predictedFailureAt, double lowPoint, double slopePerMinute) {
+    public Prediction(Instant madeAt, Instant predictedFailureAt, double lowPoint, double slopePerMinute,
+                      Problem problem) {
         this.madeAt = madeAt;
         this.predictedFailureAt = predictedFailureAt;
         this.lowPoint = lowPoint;
         this.slopePerMinute = slopePerMinute;
+        this.problem = problem;
     }
 
     public void clear(Instant at) {
@@ -82,5 +88,9 @@ public class Prediction {
 
     public Instant getActualFailureAt() {
         return actualFailureAt;
+    }
+
+    public Problem getProblem() {
+        return problem;
     }
 }
