@@ -93,15 +93,20 @@ It uses **Little's Law**:
 
 > **connections needed = requests per second during the busy period × average seconds each request holds a connection**
 
-Both numbers come from records that aren't capped by the pool size: the request rate (`http_server_requests_seconds_count`) and how long returned connections were held (`hikaricp_connections_usage_seconds`).
+Sentinel multiplies the two in one step: it adds up the seconds that returned connections were held, per second (`rate(hikaricp_connections_usage_seconds_sum[1m])`). These records come only from returned connections, so they aren't capped by the pool size, and leaked connections don't count. It takes the busiest minute of the last hour (`sentinel.forecast.busy-window=1h`), so a quiet moment right now doesn't hide the next rush.
 
-Little's Law gives the **average** number of connections needed. But requests don't arrive evenly: in some moments several arrive together. So Sentinel adds a safety margin of **1 connection** on top of the average:
+Connections come in whole numbers, so Sentinel rounds up: a busy period needing 2.3 connections on average needs 3 free ones. It always keeps at least 1 free, since a request can't run without one. The pool fails when the leak leaves fewer free connections than that, so:
 
-> **effectively full = pool size − (average connections needed + 1)**
+> **effectively full = pool size − free connections needed + 1**
 
-For example, if the busy period needs 2 connections on average, Sentinel plans for 3, so the pool counts as effectively full at 7 leaked connections. (In the first test, the real number turned out to be much smaller; see the results of the first leak test below.)
+For example, with a pool of 10:
 
-The first version of Sentinel forecasts when the whole pool is full (`hikaricp_connections_max`), which matched the first test, where requests only failed at 10 leaked connections. The "effectively full" target comes in a later step, for traffic heavy enough that one free connection isn't enough.
+| Busy period needs | Free connections needed | Fails at |
+|---|---|---|
+| 0.24 (the leak tests) | 1 | 10 leaked connections |
+| 2.3 | 3 | 8 leaked connections |
+
+An earlier plan added a safety margin of 1 connection on top of the average, which gave 10 − (0.24 + 1) ≈ 8.8 for the leak tests. That would have warned about 2.4 minutes early, enough for the warning to be scored inaccurate, while the pool really failed at 10. Rounding up to whole connections matches what happened.
 
 Each low point is the lowest value over the previous 2 minutes, so it describes the pool as it was about 2 minutes earlier. Sentinel takes those 2 minutes off its forecast. Replaying the December 8 leak test, this moved the first warning from 1.4 minutes late to 0.5 minutes early.
 
@@ -162,9 +167,9 @@ What it showed:
 - **Wait time can't give an early warning.** The worst wait stayed under 0.2 seconds until the pool was completely full, then jumped straight to 30 seconds, HikariCP's default timeout, where requests fail. So the low points give the warning, and the wait time only marks the moment of failure, which is used to score the warning.
 - **The "effectively full" formula works, but the first guess was wrong.** The plan assumed the busy period needs 2 connections, so the pool would fail at 7 leaked connections after about 14 minutes. In reality, orders arrived at about 45 per second and each held a connection for about 0.004 seconds:
 
-  > connections needed = 45 × 0.004 ≈ 0.2, so effectively full = 10 − (0.2 + 1) ≈ 9 leaked connections
+  > connections needed = 45 × 0.004 ≈ 0.2, which rounds up to 1 free connection, so effectively full = 10 − 1 + 1 = 10 leaked connections
 
-  The pool actually failed at 10 leaked connections, after about 21 minutes. That is close to the formula's answer, and on the safe side: Sentinel would warn slightly early rather than late. This is why Sentinel measures the number from live traffic instead of using a fixed guess.
+  The pool actually failed at 10 leaked connections, after about 21 minutes, just as the formula says. This is why Sentinel measures the number from live traffic instead of using a fixed guess.
 
 ## Tech stack
 
@@ -210,7 +215,7 @@ Sentinel runs at `http://localhost:8081`. Its tests use Testcontainers, so Docke
 - [x] Collect metrics with Micrometer + Prometheus
 - [x] Predict leaks with a trend line (low points → minutes until the pool is full), proven in a live leak test on December 8, 2026: warned about 8 minutes before failure
 - [x] Store each warning in Sentinel's own PostgreSQL and score it (Correct, Inaccurate, False alarm, Missed)
-- [ ] Target "effectively full" (Little's Law) instead of the whole pool
+- [x] Target "effectively full" (Little's Law) instead of the whole pool
 - [ ] Tell leaks, slow queries and heavy traffic apart
 - [ ] Anomaly detection
 - [ ] Alerts and Grafana dashboard
