@@ -1,6 +1,7 @@
 package com.daniel.sentinel.scoring;
 
 import com.daniel.sentinel.lowpoint.LowPointMonitor;
+import com.daniel.sentinel.prometheus.PrometheusClient;
 import com.daniel.sentinel.storage.Outcome;
 import com.daniel.sentinel.storage.Prediction;
 import com.daniel.sentinel.storage.WarningStore;
@@ -54,7 +55,8 @@ public class ScoringJob {
             try {
                 scoreOne(prediction, now);
             } catch (RestClientException e) {
-                log.warn("Could not read from Prometheus to score prediction {}: {}", prediction.getId(), e.getMessage());
+                log.warn("Could not read from Prometheus to score prediction {}: {}",
+                        prediction.getId(), PrometheusClient.describe(e));
                 return;
             } catch (DataAccessException e) {
                 log.error("Could not save the score of prediction {}", prediction.getId(), e);

@@ -9,6 +9,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.web.client.ResourceAccessException;
+
+import java.net.ConnectException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -85,6 +88,17 @@ class LowPointMonitorTest {
         monitor.logLowPoints();
 
         verify(prometheus).queryRange(eq("max(min_over_time(hikaricp_connections_active[2m]))"), any(), any(), any());
+    }
+
+    @Test
+    void saysWhyPrometheusCouldNotBeReadInsteadOfNull(CapturedOutput output) {
+        when(prometheus.queryRange(anyString(), any(), any(), any()))
+                .thenThrow(new ResourceAccessException(null, new ConnectException("Connection refused")));
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains("Could not read from Prometheus: Connection refused")
+                .doesNotContain("Prometheus: null");
     }
 
     @Test

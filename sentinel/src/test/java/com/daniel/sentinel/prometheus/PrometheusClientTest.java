@@ -4,8 +4,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
+import java.net.ConnectException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -81,6 +83,26 @@ class PrometheusClientTest {
                 new Point(Instant.ofEpochMilli(1796347830500L), 4.0),
                 new Point(Instant.ofEpochSecond(1796347860), 5.0));
         server.verify();
+    }
+
+    @Test
+    void describesAnErrorByItsMessage() {
+        assertThat(PrometheusClient.describe(new ResourceAccessException("I/O error: Connection refused")))
+                .isEqualTo("I/O error: Connection refused");
+    }
+
+    @Test
+    void describesAnErrorWithoutAMessageByItsCause() {
+        ResourceAccessException error = new ResourceAccessException(null, new ConnectException("Connection refused"));
+
+        assertThat(PrometheusClient.describe(error)).isEqualTo("Connection refused");
+    }
+
+    @Test
+    void describesAnErrorWithNoMessagesAtAllByItsType() {
+        ResourceAccessException error = new ResourceAccessException(null, new ConnectException());
+
+        assertThat(PrometheusClient.describe(error)).isEqualTo("ConnectException");
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.daniel.sentinel.prometheus;
 
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -25,6 +27,17 @@ public class PrometheusClient {
             return OptionalDouble.empty();
         }
         return OptionalDouble.of(response.data().result().get(0).number());
+    }
+
+    public static String describe(RestClientException error) {
+        if (error.getMessage() != null && !error.getMessage().isBlank()) {
+            return error.getMessage();
+        }
+        Throwable cause = NestedExceptionUtils.getMostSpecificCause(error);
+        if (cause.getMessage() != null && !cause.getMessage().isBlank()) {
+            return cause.getMessage();
+        }
+        return cause.getClass().getSimpleName();
     }
 
     public List<Point> queryRange(String promql, Instant start, Instant end, Duration step) {
