@@ -48,7 +48,7 @@ class LowPointMonitorTest {
     }
 
     private LowPointMonitor newMonitor() {
-        return new LowPointMonitor(prometheus, store, Duration.ofMinutes(6), Duration.ofMinutes(10));
+        return new LowPointMonitor(prometheus, store, Duration.ofMinutes(6), Duration.ofMinutes(10), Duration.ofHours(1));
     }
 
     @Test
@@ -170,13 +170,39 @@ class LowPointMonitorTest {
     }
 
     @Test
+    void heavyTrafficMovesTheTargetBeforeTheWholePool(CapturedOutput output) {
+        givenLowPoints(0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query("max_over_time(sum(rate(hikaricp_connections_usage_seconds_sum[1m]))[60m:30s])"))
+                .thenReturn(OptionalDouble.of(2.3));
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains(
+                "Warning: pool full in 2.0 min (low point 4, fails at 8 of 10, busy period needs 2.30, slope +1.00/min)");
+    }
+
+    @Test
+    void lightTrafficStillTargetsTheWholePool(CapturedOutput output) {
+        givenLowPoints(0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query("max_over_time(sum(rate(hikaricp_connections_usage_seconds_sum[1m]))[60m:30s])"))
+                .thenReturn(OptionalDouble.of(0.24));
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains(
+                "Forecast: pool full in 14.0 min (low point 2, fails at 10 of 10, busy period needs 0.24, slope +0.50/min)");
+    }
+
+    @Test
     void forecastsFromTheFittedLineNotTheStepThatJustHappened(CapturedOutput output) {
         givenLowPoints(0, 0, 0, 0, 1, 1, 1, 1, 2);
         when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
 
         monitor.logLowPoints();
 
-        assertThat(output).contains("Forecast: pool full in 16.0 min (low point 2 of 10, slope +0.47/min)");
+        assertThat(output).contains("Forecast: pool full in 16.0 min (low point 2, fails at 10 of 10, no traffic data, slope +0.47/min)");
     }
 
     @Test
@@ -186,7 +212,7 @@ class LowPointMonitorTest {
 
         monitor.logLowPoints();
 
-        assertThat(output).contains("Forecast: pool full in 14.0 min (low point 2 of 10, slope +0.50/min)")
+        assertThat(output).contains("Forecast: pool full in 14.0 min (low point 2, fails at 10 of 10, no traffic data, slope +0.50/min)")
                 .doesNotContain("WARN");
     }
 
@@ -199,7 +225,7 @@ class LowPointMonitorTest {
         monitor.logLowPoints();
 
         assertThat(output).contains("WARN")
-                .contains("Warning: pool full in 2.0 min (low point 6 of 10, slope +1.00/min)")
+                .contains("Warning: pool full in 2.0 min (low point 6, fails at 10 of 10, no traffic data, slope +1.00/min)")
                 .contains("Warning active: pool full in 2.0 min");
     }
 

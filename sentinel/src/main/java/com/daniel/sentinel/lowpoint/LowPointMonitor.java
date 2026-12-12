@@ -1,5 +1,6 @@
 package com.daniel.sentinel.lowpoint;
 
+import com.daniel.sentinel.forecast.EffectivelyFull;
 import com.daniel.sentinel.forecast.Forecast;
 import com.daniel.sentinel.forecast.Trend;
 import com.daniel.sentinel.forecast.WarningTracker;
@@ -37,15 +38,19 @@ public class LowPointMonitor {
     private final Duration lookback;
     private final WarningTracker warnings;
     private final WarningStore store;
+    private final String connectionsNeededQuery;
     private boolean appWasDown;
 
     public LowPointMonitor(PrometheusClient prometheus,
                            WarningStore store,
                            @Value("${sentinel.forecast.lookback}") Duration lookback,
-                           @Value("${sentinel.forecast.warn-within}") Duration warnWithin) {
+                           @Value("${sentinel.forecast.warn-within}") Duration warnWithin,
+                           @Value("${sentinel.forecast.busy-window}") Duration busyWindow) {
         this.prometheus = prometheus;
         this.store = store;
         this.lookback = lookback;
+        this.connectionsNeededQuery = "max_over_time(sum(rate(hikaricp_connections_usage_seconds_sum[1m]))["
+                + busyWindow.toMinutes() + "m:30s])";
         this.warnings = new WarningTracker(warnWithin);
         resumeActiveWarning();
     }
@@ -81,10 +86,14 @@ public class LowPointMonitor {
                 return;
             }
 
+            OptionalDouble connectionsNeeded = prometheus.query(connectionsNeededQuery);
+            double failsAt = EffectivelyFull.at(poolSize.getAsDouble(), connectionsNeeded);
+
             double lowPoint = lowPoints.get(lowPoints.size() - 1).value();
             OptionalDouble minutesLeft = Forecast.minutesLeft(
-                    line.get().latest(), poolSize.getAsDouble(), slope.getAsDouble(), LOW_POINT_WINDOW);
-            String forecast = describe(minutesLeft, lowPoint, poolSize.getAsDouble(), slope.getAsDouble());
+                    line.get().latest(), failsAt, slope.getAsDouble(), LOW_POINT_WINDOW);
+            String forecast = describe(minutesLeft, lowPoint, failsAt, poolSize.getAsDouble(),
+                    connectionsNeeded, slope.getAsDouble());
 
             switch (warnings.onForecast(minutesLeft)) {
                 case STARTED -> {
@@ -153,12 +162,16 @@ public class LowPointMonitor {
         }
     }
 
-    private static String describe(OptionalDouble minutesLeft, double lowPoint, double poolSize, double slope) {
+    private static String describe(OptionalDouble minutesLeft, double lowPoint, double failsAt, double poolSize,
+                                   OptionalDouble connectionsNeeded, double slope) {
         String slopeText = String.format("%+.2f", slope);
         if (minutesLeft.isEmpty()) {
             return "stable, no failure predicted (slope " + slopeText + "/min)";
         }
-        return String.format("pool full in %.1f min (low point %d of %d, slope %s/min)",
-                minutesLeft.getAsDouble(), (long) lowPoint, (long) poolSize, slopeText);
+        String traffic = connectionsNeeded.isPresent()
+                ? String.format("busy period needs %.2f", connectionsNeeded.getAsDouble())
+                : "no traffic data";
+        return String.format("pool full in %.1f min (low point %d, fails at %d of %d, %s, slope %s/min)",
+                minutesLeft.getAsDouble(), (long) lowPoint, (long) failsAt, (long) poolSize, traffic, slopeText);
     }
 }
