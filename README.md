@@ -139,6 +139,16 @@ Sentinel reads two signals together, the way a doctor reads two charts.
 
 The difference matters because the fixes are completely different: a leak is a bug in the code, while slow queries need database tuning.
 
+Sentinel tells a leak from slow queries when a warning starts, since both make the low points rise. It compares the average time returned connections were held in the last 6 minutes with the average over the hour before that:
+
+- **At least 2× the hour before:** slow queries.
+- **Less than that:** a leak.
+- **No hold times for the hour before yet** (for example, the app has just started): unknown.
+
+Comparing the app with its own past works for any app, while a fixed limit such as "over 50 ms is slow" would be wrong for apps whose queries are naturally longer. The answer goes at the end of the warning, for example `looks like a leak (hold time 4.0 ms, normal 5.3 ms)` (what Sentinel would have said in the December 11 leak test), and is saved with the prediction (`problem`: LEAK, SLOW_QUERIES or UNKNOWN), so the diagnoses can be checked later.
+
+Heavy traffic is not diagnosed yet. Its low points fall back to normal, so it never starts a warning; catching it needs its own signal, which comes in a later step.
+
 ### The first test: a sped-up leak
 
 A real 6-hour prediction takes 6+ hours per test run, so the first tests run on a shorter clock to prove the method works before a full run. The leak is tested first; slow queries and heavy traffic come later.
@@ -216,7 +226,9 @@ Sentinel runs at `http://localhost:8081`. Its tests use Testcontainers, so Docke
 - [x] Predict leaks with a trend line (low points → minutes until the pool is full), proven in a live leak test on December 8, 2026: warned about 8 minutes before failure
 - [x] Store each warning in Sentinel's own PostgreSQL and score it (Correct, Inaccurate, False alarm, Missed)
 - [x] Target "effectively full" (Little's Law) instead of the whole pool
-- [ ] Tell leaks, slow queries and heavy traffic apart
+- [x] Tell a leak from slow queries when a warning starts
+- [ ] Slow-query test mode, to see the slow-queries diagnosis in a live run
+- [ ] Tell heavy traffic apart
 - [ ] Anomaly detection
 - [ ] Alerts and Grafana dashboard
 - [ ] Phase 2: show where in the code a leak comes from (HikariCP leak detection)

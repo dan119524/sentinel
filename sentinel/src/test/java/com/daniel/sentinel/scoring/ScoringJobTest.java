@@ -1,5 +1,6 @@
 package com.daniel.sentinel.scoring;
 
+import com.daniel.sentinel.diagnosis.Problem;
 import com.daniel.sentinel.lowpoint.LowPointMonitor;
 import com.daniel.sentinel.storage.Outcome;
 import com.daniel.sentinel.storage.Prediction;
@@ -47,7 +48,7 @@ class ScoringJobTest {
     }
 
     private Prediction prediction(long id) {
-        Prediction prediction = new Prediction(MADE_AT, MADE_AT.plusSeconds(600), 5, 0.5);
+        Prediction prediction = new Prediction(MADE_AT, MADE_AT.plusSeconds(600), 5, 0.5, Problem.LEAK);
         ReflectionTestUtils.setField(prediction, "id", id);
         return prediction;
     }
@@ -89,7 +90,7 @@ class ScoringJobTest {
 
     @Test
     void aWarningRaisedWhenThePoolIsAlreadyFullIsScoredMissed(CapturedOutput output) {
-        Prediction tooLate = new Prediction(MADE_AT, MADE_AT, 10, 0.5);
+        Prediction tooLate = new Prediction(MADE_AT, MADE_AT, 10, 0.5, Problem.LEAK);
         ReflectionTestUtils.setField(tooLate, "id", 2L);
         when(store.unscored()).thenReturn(List.of(tooLate));
         when(failures.firstFailure(any(), any())).thenReturn(Optional.empty());

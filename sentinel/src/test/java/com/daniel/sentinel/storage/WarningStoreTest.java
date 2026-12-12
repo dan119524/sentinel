@@ -1,6 +1,7 @@
 package com.daniel.sentinel.storage;
 
 import com.daniel.sentinel.TestcontainersConfiguration;
+import com.daniel.sentinel.diagnosis.Problem;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -33,7 +34,7 @@ class WarningStoreTest {
 
     @Test
     void aStartedWarningSavesAPredictionAndAnAlert() {
-        Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5);
+        Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5, Problem.LEAK);
 
         Prediction prediction = predictions.findById(saved.getId()).orElseThrow();
         assertThat(prediction.getMadeAt()).isEqualTo(NOW);
@@ -52,7 +53,7 @@ class WarningStoreTest {
 
     @Test
     void aScoredPredictionIsSavedAndNoLongerActiveOrUnscored() {
-        Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5);
+        Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5, Problem.LEAK);
         Instant failure = NOW.plusSeconds(500);
 
         store.score(saved.getId(), Outcome.MISSED, failure);
@@ -68,7 +69,7 @@ class WarningStoreTest {
     @Test
     void everyOutcomeIsAllowedByTheDatabase() {
         for (Outcome outcome : Outcome.values()) {
-            Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5);
+            Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5, Problem.LEAK);
             store.score(saved.getId(), outcome, null);
             predictions.flush();
         }
@@ -77,8 +78,25 @@ class WarningStoreTest {
     }
 
     @Test
+    void aStartedWarningSavesTheDiagnosedProblem() {
+        Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5, Problem.SLOW_QUERIES);
+
+        assertThat(predictions.findById(saved.getId()).orElseThrow().getProblem()).isEqualTo(Problem.SLOW_QUERIES);
+    }
+
+    @Test
+    void everyProblemIsAllowedByTheDatabase() {
+        for (Problem problem : Problem.values()) {
+            store.warningStarted(NOW, 9.5, 5, 0.5, problem);
+            predictions.flush();
+        }
+
+        assertThat(predictions.findAll()).extracting(Prediction::getProblem).containsExactly(Problem.values());
+    }
+
+    @Test
     void aClearedWarningIsNoLongerActive() {
-        Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5);
+        Prediction saved = store.warningStarted(NOW, 9.5, 5, 0.5, Problem.LEAK);
         Instant later = NOW.plusSeconds(90);
 
         store.warningCleared(later);

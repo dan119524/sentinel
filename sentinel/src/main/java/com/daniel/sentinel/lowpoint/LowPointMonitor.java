@@ -1,5 +1,7 @@
 package com.daniel.sentinel.lowpoint;
 
+import com.daniel.sentinel.diagnosis.Diagnosis;
+import com.daniel.sentinel.diagnosis.Problem;
 import com.daniel.sentinel.forecast.EffectivelyFull;
 import com.daniel.sentinel.forecast.Forecast;
 import com.daniel.sentinel.forecast.Trend;
@@ -31,6 +33,7 @@ public class LowPointMonitor {
     private static final String POOL_SIZE_QUERY = "max(hikaricp_connections_max)";
     private static final String APP_UP_QUERY = "min(up{job=\"monitor-demo\"})";
     private static final Duration STEP = Duration.ofSeconds(30);
+    private static final Duration NORMAL_HOLD_WINDOW = Duration.ofHours(1);
 
     private static final Logger log = LoggerFactory.getLogger(LowPointMonitor.class);
 
@@ -39,6 +42,8 @@ public class LowPointMonitor {
     private final WarningTracker warnings;
     private final WarningStore store;
     private final String connectionsNeededQuery;
+    private final String holdTimeNowQuery;
+    private final String holdTimeNormalQuery;
     private boolean appWasDown;
 
     public LowPointMonitor(PrometheusClient prometheus,
@@ -51,6 +56,10 @@ public class LowPointMonitor {
         this.lookback = lookback;
         this.connectionsNeededQuery = "max_over_time(sum(rate(hikaricp_connections_usage_seconds_sum[1m]))["
                 + busyWindow.toMinutes() + "m:30s])";
+        String recent = "[" + lookback.toMinutes() + "m]";
+        String hourBefore = "[" + NORMAL_HOLD_WINDOW.toMinutes() + "m] offset " + lookback.toMinutes() + "m";
+        this.holdTimeNowQuery = holdTimeQuery(recent);
+        this.holdTimeNormalQuery = holdTimeQuery(hourBefore);
         this.warnings = new WarningTracker(warnWithin);
         resumeActiveWarning();
     }
@@ -97,8 +106,10 @@ public class LowPointMonitor {
 
             switch (warnings.onForecast(minutesLeft)) {
                 case STARTED -> {
-                    log.warn("Warning: {}", forecast);
-                    saveWarning(end, minutesLeft.getAsDouble(), lowPoint, slope.getAsDouble());
+                    Diagnosis diagnosis = Diagnosis.of(
+                            prometheus.query(holdTimeNowQuery), prometheus.query(holdTimeNormalQuery));
+                    log.warn("Warning: {}, {}", forecast, diagnosis.describe());
+                    saveWarning(end, minutesLeft.getAsDouble(), lowPoint, slope.getAsDouble(), diagnosis.problem());
                 }
                 case ACTIVE -> log.info("Warning active: {}", forecast);
                 case CLEARING -> log.info("Warning active, clear for {} of {} ticks: {}",
@@ -146,9 +157,9 @@ public class LowPointMonitor {
         }
     }
 
-    private void saveWarning(Instant now, double minutesLeft, double lowPoint, double slope) {
+    private void saveWarning(Instant now, double minutesLeft, double lowPoint, double slope, Problem problem) {
         try {
-            store.warningStarted(now, minutesLeft, lowPoint, slope);
+            store.warningStarted(now, minutesLeft, lowPoint, slope, problem);
         } catch (DataAccessException e) {
             log.error("Could not save the warning", e);
         }
@@ -160,6 +171,11 @@ public class LowPointMonitor {
         } catch (DataAccessException e) {
             log.error("Could not save that the warning cleared", e);
         }
+    }
+
+    private static String holdTimeQuery(String range) {
+        return "sum(rate(hikaricp_connections_usage_seconds_sum" + range + "))"
+                + " / sum(rate(hikaricp_connections_usage_seconds_count" + range + "))";
     }
 
     private static String describe(OptionalDouble minutesLeft, double lowPoint, double failsAt, double poolSize,
