@@ -1,5 +1,8 @@
 package com.daniel.monitor_demo.order;
 
+import com.daniel.monitor_demo.slow.QueryDelay;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
@@ -7,9 +10,11 @@ import java.util.List;
 @RequestMapping("/orders")
 public class OrderController {
     private final OrderRepository orderRepository;
+    private final ObjectProvider<QueryDelay> queryDelay;
 
-    public OrderController(OrderRepository orderRepository) {
+    public OrderController(OrderRepository orderRepository, ObjectProvider<QueryDelay> queryDelay) {
         this.orderRepository = orderRepository;
+        this.queryDelay = queryDelay;
     }
 
     @GetMapping
@@ -18,7 +23,9 @@ public class OrderController {
     }
 
     @PostMapping
+    @Transactional
     public Order createOrder(@RequestBody Order order) {
+        queryDelay.ifAvailable(QueryDelay::slowDown);
         return orderRepository.save(order);
     }
 }

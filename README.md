@@ -181,6 +181,19 @@ What it showed:
 
   The pool actually failed at 10 leaked connections, after about 21 minutes, just as the formula says. This is why Sentinel measures the number from live traffic instead of using a fixed guess.
 
+### The slow-query test
+
+To see Sentinel diagnose slow queries, the app can also get slower on demand. Start it with the `slow-test` profile and run `scripts/slow-traffic.sh`:
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=slow-test
+./scripts/slow-traffic.sh
+```
+
+- **Traffic:** a steady 2 orders per second. The leak test's busy phase would jam the pool before the low points rise (see [ADR 3](monitor-demo/docs/adr/0003-slow-query-test-mode.md)).
+- **Warm-up:** 6 minutes with no delay, so Sentinel has normal hold times to compare with.
+- **Slowdown:** every 2 minutes, each order holds its connection 0.5 seconds longer (`pg_sleep`). Each step keeps about one more connection busy, so the low point rises by about 1 per cycle, and the pool is used up at about 5 seconds, around 26 minutes in.
+
 ## Tech stack
 
 - Java 17, Spring Boot
@@ -227,7 +240,8 @@ Sentinel runs at `http://localhost:8081`. Its tests use Testcontainers, so Docke
 - [x] Store each warning in Sentinel's own PostgreSQL and score it (Correct, Inaccurate, False alarm, Missed)
 - [x] Target "effectively full" (Little's Law) instead of the whole pool
 - [x] Tell a leak from slow queries when a warning starts
-- [ ] Slow-query test mode, to see the slow-queries diagnosis in a live run
+- [x] Slow-query test mode (`slow-test` profile, `scripts/slow-traffic.sh`)
+- [ ] Live slow-query test run, to see the slow-queries diagnosis
 - [ ] Tell heavy traffic apart
 - [ ] Anomaly detection
 - [ ] Alerts and Grafana dashboard
