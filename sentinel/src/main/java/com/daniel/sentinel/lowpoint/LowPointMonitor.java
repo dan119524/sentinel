@@ -2,6 +2,7 @@ package com.daniel.sentinel.lowpoint;
 
 import com.daniel.sentinel.diagnosis.Diagnosis;
 import com.daniel.sentinel.diagnosis.Problem;
+import com.daniel.sentinel.diagnosis.SlowdownTracker;
 import com.daniel.sentinel.forecast.EffectivelyFull;
 import com.daniel.sentinel.forecast.Forecast;
 import com.daniel.sentinel.forecast.Trend;
@@ -45,13 +46,16 @@ public class LowPointMonitor {
     private final String connectionsNeededQuery;
     private final String holdTimeNowQuery;
     private final String holdTimeNormalQuery;
+    private final SlowdownTracker slowdowns;
+    private final Duration slowdownTimeLimit;
     private boolean appWasDown;
 
     public LowPointMonitor(PrometheusClient prometheus,
                            WarningStore store,
                            @Value("${sentinel.forecast.lookback}") Duration lookback,
                            @Value("${sentinel.forecast.warn-within}") Duration warnWithin,
-                           @Value("${sentinel.forecast.busy-window}") Duration busyWindow) {
+                           @Value("${sentinel.forecast.busy-window}") Duration busyWindow,
+                           @Value("${sentinel.slowdown.time-limit}") Duration slowdownTimeLimit) {
         this.prometheus = prometheus;
         this.store = store;
         this.lookback = lookback;
@@ -61,6 +65,8 @@ public class LowPointMonitor {
         this.holdTimeNormalQuery = "quantile_over_time(0.5, (" + holdTimeQuery("[1m]") + " > 0)["
                 + NORMAL_HOLD_WINDOW.toMinutes() + "m:30s] offset " + lookback.toMinutes() + "m)";
         this.warnings = new WarningTracker(warnWithin);
+        this.slowdowns = new SlowdownTracker(slowdownTimeLimit);
+        this.slowdownTimeLimit = slowdownTimeLimit;
         resumeActiveWarning();
     }
 
@@ -71,6 +77,9 @@ public class LowPointMonitor {
             if (appIsDown()) {
                 return;
             }
+            Diagnosis diagnosis = Diagnosis.of(
+                    prometheus.query(holdTimeNowQuery), prometheus.query(holdTimeNormalQuery));
+            logSlowdown(end, diagnosis);
             List<Point> lowPoints = prometheus.queryRange(LOW_POINT_QUERY, end.minus(lookback), end, STEP);
             if (lowPoints.isEmpty()) {
                 log.info("No connection data from the app in the last {}m", lookback.toMinutes());
@@ -107,8 +116,6 @@ public class LowPointMonitor {
 
             switch (warnings.onForecast(minutesLeft)) {
                 case STARTED -> {
-                    Diagnosis diagnosis = Diagnosis.of(
-                            prometheus.query(holdTimeNowQuery), prometheus.query(holdTimeNormalQuery));
                     log.warn("Warning: {}, {}", forecast, diagnosis.describe());
                     saveWarning(end, minutesLeft.getAsDouble(), lowPoint, slope.getAsDouble(), diagnosis.problem());
                 }
@@ -125,6 +132,17 @@ public class LowPointMonitor {
             }
         } catch (RestClientException e) {
             log.warn("Could not read from Prometheus: {}", PrometheusClient.describe(e));
+        }
+    }
+
+    private void logSlowdown(Instant now, Diagnosis diagnosis) {
+        switch (slowdowns.onTick(now, diagnosis.problem())) {
+            case STARTED -> log.warn("Queries are slower: {} ({}x normal or more for {} min)", diagnosis.holdTimes(),
+                    (long) Diagnosis.SLOW_FACTOR, slowdownTimeLimit.toMinutes());
+            case ACTIVE -> log.info("Queries still slower: {}", diagnosis.holdTimes());
+            case ENDED -> log.info("Queries are back to normal: {}", diagnosis.holdTimes());
+            case NONE -> {
+            }
         }
     }
 

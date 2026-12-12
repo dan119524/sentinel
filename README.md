@@ -158,6 +158,8 @@ Sentinel tells a leak from slow queries when a warning starts, since both make t
 
 Comparing the app with its own past works for any app, while a fixed limit such as "over 50 ms is slow" would be wrong for apps whose queries are naturally longer. The answer goes at the end of the warning, for example `looks like a leak (hold time 4.0 ms, normal 5.0 ms)` (what Sentinel would have said in the December 11 leak test), and is saved with the prediction (`problem`: LEAK, SLOW_QUERIES or UNKNOWN), so the diagnoses can be checked later.
 
+Sentinel also checks the hold times on every tick, not only when a warning starts. If they stay at 2× normal or more for 3 minutes (`sentinel.slowdown.time-limit=3m`), it warns `Queries are slower` once, even if the pool is still fine, and says when they are back to normal. The time limit keeps a single slow minute, such as one big report, from raising an alarm. In the December 11 slow-query test, this would have warned at 19:57:09, 3.5 minutes before the pool warning.
+
 Heavy traffic is not diagnosed yet. Its low points fall back to normal, so it never starts a warning; catching it needs its own signal, which comes in a later step.
 
 ### The first test: a sped-up leak

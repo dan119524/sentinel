@@ -16,9 +16,12 @@ public record Diagnosis(Problem problem, double holdSecondsNow, double holdSecon
         return new Diagnosis(problem, now, normal);
     }
 
+    public String holdTimes() {
+        return String.format("hold time %.1f ms, normal %.1f ms", holdSecondsNow * 1000, holdSecondsNormal * 1000);
+    }
+
     public String describe() {
-        String holdTimes = String.format("(hold time %.1f ms, normal %.1f ms)",
-                holdSecondsNow * 1000, holdSecondsNormal * 1000);
+        String holdTimes = "(" + holdTimes() + ")";
         return switch (problem) {
             case LEAK -> "looks like a leak " + holdTimes;
             case SLOW_QUERIES -> "looks like slow queries " + holdTimes;
