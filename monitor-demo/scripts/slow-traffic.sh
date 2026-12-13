@@ -10,15 +10,15 @@ log() {
   echo "[$(date +%H:%M:%S)] $*"
 }
 
+INTERVAL=$(awk "BEGIN { print 1 / $RATE }")
+
 send_orders() {
   local seconds=$1
-  for ((s = 0; s < seconds; s++)); do
-    for ((r = 0; r < RATE; r++)); do
-      curl --max-time 60 -s -o /dev/null -X POST "$BASE_URL/orders" \
-        -H "Content-Type: application/json" \
-        -d '{"product":"latte","amount":5}' &
-    done
-    sleep 1
+  for ((n = 0; n < seconds * RATE; n++)); do
+    curl --max-time 60 -s -o /dev/null -X POST "$BASE_URL/orders" \
+      -H "Content-Type: application/json" \
+      -d '{"product":"latte","amount":5}' &
+    sleep "$INTERVAL"
   done
 }
 
