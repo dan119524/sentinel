@@ -29,3 +29,4 @@ While the delay is above 0, `POST /orders` runs `SELECT pg_sleep(delay)` in the 
 - Running the app without the profile has no `/test/slow` endpoint and no delay; `OrderController` only slows down when the `QueryDelay` bean exists.
 - Orders now run in a transaction, so the sleep and the insert share one connection.
 - Sentinel's "effectively full" target also falls as the delay grows, because the traffic needs more connections, so the slow test may warn earlier than the leak test.
+- The orders are spread evenly, one every 0.5 seconds. The first version sent both orders of each second at the same moment, so connections got busy in pairs and the low point jumped by 2 every other cycle (2, 4, 6, 8, 10). The early jumps made Sentinel's trend line too steep, and the December 11 run's warning came about 4 minutes early.
