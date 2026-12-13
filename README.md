@@ -160,6 +160,13 @@ Comparing the app with its own past works for any app, while a fixed limit such 
 
 Sentinel also checks the hold times on every tick, not only when a warning starts. If they stay at 2× normal or more for 3 minutes (`sentinel.slowdown.time-limit=3m`), it warns `Queries are slower` once, even if the pool is still fine, and says when they are back to normal. The time limit keeps a single slow minute, such as one big report, from raising an alarm. In the December 11 slow-query test, this would have warned at 19:57:09, 3.5 minutes before the pool warning.
 
+While queries are slow, Sentinel changes how it forecasts, because slow queries fill the pool differently from a leak:
+
+- **The whole pool counts.** With slow queries, the connections in the low point are the same ones the traffic needs, so subtracting "busy period needs" would count them twice. In the December 12 slow-query test this made the target 7 instead of 10.
+- **No 2-minute lag correction.** A leak jams the pool the moment the last connection is stuck, before the low point shows it. Slow queries only jam once every connection is busy the whole time, which is exactly when the low point reaches the pool size.
+
+Replaying the December 12 test, the warning moves from 4.8 minutes early (inaccurate) to 1.7 minutes early (correct); the leak test is unchanged.
+
 Heavy traffic is not diagnosed yet. Its low points fall back to normal, so it never starts a warning; catching it needs its own signal, which comes in a later step.
 
 ### The first test: a sped-up leak

@@ -20,6 +20,10 @@ public class SlowdownTracker {
         this.timeLimit = timeLimit;
     }
 
+    public boolean isSlow() {
+        return reported;
+    }
+
     public Event onTick(Instant now, Problem problem) {
         if (problem == Problem.UNKNOWN) {
             return reported ? Event.ACTIVE : Event.NONE;

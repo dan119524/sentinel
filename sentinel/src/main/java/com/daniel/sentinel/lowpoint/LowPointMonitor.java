@@ -105,14 +105,16 @@ public class LowPointMonitor {
             }
 
             OptionalDouble connectionsNeeded = prometheus.query(connectionsNeededQuery);
-            double failsAt = checkedTarget(
+            boolean slowQueries = slowdowns.isSlow();
+            double failsAt = slowQueries ? poolSize.getAsDouble() : checkedTarget(
                     EffectivelyFull.at(poolSize.getAsDouble(), connectionsNeeded), poolSize.getAsDouble(), line.get());
+            Duration lag = slowQueries ? Duration.ZERO : LOW_POINT_WINDOW;
 
             double lowPoint = lowPoints.get(lowPoints.size() - 1).value();
             OptionalDouble minutesLeft = Forecast.minutesLeft(
-                    line.get().latest(), failsAt, slope.getAsDouble(), LOW_POINT_WINDOW);
+                    line.get().latest(), failsAt, slope.getAsDouble(), lag);
             String forecast = describe(minutesLeft, lowPoint, failsAt, poolSize.getAsDouble(),
-                    connectionsNeeded, slope.getAsDouble());
+                    connectionsNeeded, slowQueries, slope.getAsDouble());
 
             switch (warnings.onForecast(minutesLeft)) {
                 case STARTED -> {
@@ -211,14 +213,17 @@ public class LowPointMonitor {
     }
 
     private static String describe(OptionalDouble minutesLeft, double lowPoint, double failsAt, double poolSize,
-                                   OptionalDouble connectionsNeeded, double slope) {
+                                   OptionalDouble connectionsNeeded, boolean slowQueries, double slope) {
         String slopeText = String.format("%+.2f", slope);
         if (minutesLeft.isEmpty()) {
             return "stable, no failure predicted (slope " + slopeText + "/min)";
         }
-        String traffic = connectionsNeeded.isPresent()
-                ? String.format("busy period needs %.2f", connectionsNeeded.getAsDouble())
-                : "no traffic data";
+        String traffic = "no traffic data";
+        if (slowQueries) {
+            traffic = "queries are slow so the whole pool counts";
+        } else if (connectionsNeeded.isPresent()) {
+            traffic = String.format("busy period needs %.2f", connectionsNeeded.getAsDouble());
+        }
         return String.format("pool full in %.1f min (low point %d, fails at %d of %d, %s, slope %s/min)",
                 minutesLeft.getAsDouble(), (long) lowPoint, (long) failsAt, (long) poolSize, traffic, slopeText);
     }
