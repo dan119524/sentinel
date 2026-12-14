@@ -76,6 +76,19 @@ class SlowdownTrackerTest {
     }
 
     @Test
+    void queriesCountAsSlowOnlyWhileASlowdownIsReported() {
+        assertThat(tracker.isSlow()).isFalse();
+        tracker.onTick(after(0), Problem.SLOW_QUERIES);
+        assertThat(tracker.isSlow()).isFalse();
+
+        tracker.onTick(after(180), Problem.SLOW_QUERIES);
+        assertThat(tracker.isSlow()).isTrue();
+
+        tracker.onTick(after(210), Problem.LEAK);
+        assertThat(tracker.isSlow()).isFalse();
+    }
+
+    @Test
     void missingDataDoesNotResetTheCount() {
         tracker.onTick(after(0), Problem.SLOW_QUERIES);
         tracker.onTick(after(90), Problem.UNKNOWN);

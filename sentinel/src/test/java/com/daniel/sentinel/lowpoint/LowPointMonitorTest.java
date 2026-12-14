@@ -244,6 +244,32 @@ class LowPointMonitorTest {
     }
 
     @Test
+    void whileQueriesAreSlowTheWholePoolCountsWithNoLag(CapturedOutput output) {
+        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query(NEEDED)).thenReturn(OptionalDouble.of(3.04));
+        givenHoldTimes(0.5, 0.006);
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains("Warning: pool full in 4.0 min (low point 6, fails at 10 of 10, "
+                + "queries are slow so the whole pool counts, slope +1.00/min), looks like slow queries");
+        verify(store).warningStarted(any(), eq(4.0, 1e-9), anyDouble(), anyDouble(), eq(Problem.SLOW_QUERIES));
+    }
+
+    @Test
+    void normalQueriesKeepTheTrafficTargetAndTheLag(CapturedOutput output) {
+        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query(NEEDED)).thenReturn(OptionalDouble.of(1.5));
+        givenHoldTimes(0.006, 0.006);
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains("Warning: pool full in 1.0 min (low point 6, fails at 9 of 10, busy period needs 1.50");
+    }
+
+    @Test
     void saysWhenQueriesAreBackToNormal(CapturedOutput output) {
         givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
         when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
