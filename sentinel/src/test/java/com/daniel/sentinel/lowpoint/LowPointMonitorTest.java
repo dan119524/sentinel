@@ -244,16 +244,19 @@ class LowPointMonitorTest {
     }
 
     @Test
-    void whileQueriesAreSlowTheWholePoolCountsWithNoLag(CapturedOutput output) {
-        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+    void whileQueriesAreSlowTheAverageBusyLineRunsToTheWholePoolWithNoLag(CapturedOutput output) {
+        givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        when(prometheus.queryRange(eq("max(avg_over_time(hikaricp_connections_active[1m]))"), any(), any(), any()))
+                .thenReturn(points(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6));
         when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
         when(prometheus.query(NEEDED)).thenReturn(OptionalDouble.of(3.04));
         givenHoldTimes(0.5, 0.006);
 
         monitor.logLowPoints();
 
-        assertThat(output).contains("Warning: pool full in 4.0 min (low point 6, fails at 10 of 10, "
-                + "queries are slow so the whole pool counts, slope +1.00/min), looks like slow queries");
+        assertThat(output).contains("Average busy (last 6m, 9 points): 2.0, 2.5, 3.0")
+                .contains("Warning: pool full in 4.0 min (average busy 6.0, fails at 10 of 10, "
+                        + "queries are slow so the whole pool counts, slope +1.00/min), looks like slow queries");
         verify(store).warningStarted(any(), eq(4.0, 1e-9), anyDouble(), anyDouble(), eq(Problem.SLOW_QUERIES));
     }
 
@@ -267,6 +270,8 @@ class LowPointMonitorTest {
         monitor.logLowPoints();
 
         assertThat(output).contains("Warning: pool full in 1.0 min (low point 6, fails at 9 of 10, busy period needs 1.50");
+        verify(prometheus, never()).queryRange(eq("max(avg_over_time(hikaricp_connections_active[1m]))"),
+                any(), any(), any());
     }
 
     @Test
