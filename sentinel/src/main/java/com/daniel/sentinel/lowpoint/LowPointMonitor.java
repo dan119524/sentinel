@@ -31,6 +31,7 @@ public class LowPointMonitor {
     private static final Duration LOW_POINT_WINDOW = Duration.ofMinutes(2);
     private static final String LOW_POINT_QUERY =
             "max(min_over_time(hikaricp_connections_active[" + LOW_POINT_WINDOW.toMinutes() + "m]))";
+    private static final String AVERAGE_BUSY_QUERY = "max(avg_over_time(hikaricp_connections_active[1m]))";
     private static final String POOL_SIZE_QUERY = "max(hikaricp_connections_max)";
     private static final String APP_UP_QUERY = "min(up{job=\"monitor-demo\"})";
     private static final String WORST_WAIT_QUERY = "max(hikaricp_connections_acquire_seconds_max)";
@@ -80,15 +81,18 @@ public class LowPointMonitor {
             Diagnosis diagnosis = Diagnosis.of(
                     prometheus.query(holdTimeNowQuery), prometheus.query(holdTimeNormalQuery));
             logSlowdown(end, diagnosis);
-            List<Point> lowPoints = prometheus.queryRange(LOW_POINT_QUERY, end.minus(lookback), end, STEP);
+            boolean slowQueries = slowdowns.isSlow();
+            List<Point> lowPoints = prometheus.queryRange(
+                    slowQueries ? AVERAGE_BUSY_QUERY : LOW_POINT_QUERY, end.minus(lookback), end, STEP);
             if (lowPoints.isEmpty()) {
                 log.info("No connection data from the app in the last {}m", lookback.toMinutes());
                 return;
             }
             String values = lowPoints.stream()
-                    .map(point -> String.valueOf((long) point.value()))
+                    .map(point -> slowQueries ? String.format("%.1f", point.value()) : String.valueOf((long) point.value()))
                     .collect(Collectors.joining(", "));
-            log.info("Low points (last {}m, {} points): {}", lookback.toMinutes(), lowPoints.size(), values);
+            log.info("{} (last {}m, {} points): {}", slowQueries ? "Average busy" : "Low points",
+                    lookback.toMinutes(), lowPoints.size(), values);
 
             Optional<Trend.Line> line = Trend.fit(lowPoints);
             OptionalDouble slope = line.map(l -> OptionalDouble.of(l.slopePerMinute())).orElse(OptionalDouble.empty());
@@ -105,7 +109,6 @@ public class LowPointMonitor {
             }
 
             OptionalDouble connectionsNeeded = prometheus.query(connectionsNeededQuery);
-            boolean slowQueries = slowdowns.isSlow();
             double failsAt = slowQueries ? poolSize.getAsDouble() : checkedTarget(
                     EffectivelyFull.at(poolSize.getAsDouble(), connectionsNeeded), poolSize.getAsDouble(), line.get());
             Duration lag = slowQueries ? Duration.ZERO : LOW_POINT_WINDOW;
@@ -218,10 +221,13 @@ public class LowPointMonitor {
         if (minutesLeft.isEmpty()) {
             return "stable, no failure predicted (slope " + slopeText + "/min)";
         }
-        String traffic = "no traffic data";
         if (slowQueries) {
-            traffic = "queries are slow so the whole pool counts";
-        } else if (connectionsNeeded.isPresent()) {
+            return String.format("pool full in %.1f min (average busy %.1f, fails at %d of %d, "
+                            + "queries are slow so the whole pool counts, slope %s/min)",
+                    minutesLeft.getAsDouble(), lowPoint, (long) failsAt, (long) poolSize, slopeText);
+        }
+        String traffic = "no traffic data";
+        if (connectionsNeeded.isPresent()) {
             traffic = String.format("busy period needs %.2f", connectionsNeeded.getAsDouble());
         }
         return String.format("pool full in %.1f min (low point %d, fails at %d of %d, %s, slope %s/min)",

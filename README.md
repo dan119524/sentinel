@@ -163,9 +163,17 @@ Sentinel also checks the hold times on every tick, not only when a warning start
 While queries are slow, Sentinel changes how it forecasts, because slow queries fill the pool differently from a leak:
 
 - **The whole pool counts.** With slow queries, the connections in the low point are the same ones the traffic needs, so subtracting "busy period needs" would count them twice. In the December 12 slow-query test this made the target 7 instead of 10.
-- **No 2-minute lag correction.** A leak jams the pool the moment the last connection is stuck, before the low point shows it. Slow queries only jam once every connection is busy the whole time, which is exactly when the low point reaches the pool size.
+- **Follow the average, not the low point.** Leaked connections never come back, so even the quietest moment shows them. With slow queries the busy count goes up and down, and the pool fills at its busy moments while the quietest moment is still below the pool size: in the December 14 test the pool failed at low point 9 of 10. So while queries are slow, Sentinel fits its trend to the average busy connections per minute (`avg_over_time(hikaricp_connections_active[1m])`), which reached 10.0 exactly when the pool failed.
+- **No 2-minute lag correction.** A leak jams the pool the moment the last connection is stuck, before the low point shows it. Slow queries only jam once every connection is busy the whole time, which is exactly when the average reaches the pool size.
 
-Replaying the December 12 test, the warning moves from 4.8 minutes early (inaccurate) to 1.7 minutes early (correct); the leak test is unchanged.
+| Slow-query test | Low point | Average busy |
+|---|---|---|
+| December 11 (replay) | 40% off, inaccurate | 5% off, correct |
+| December 12 (replay) | 20% off, correct | 15% off, correct |
+| December 14 (replay) | 30% off, inaccurate | 7% off, correct |
+| December 14 evening (live) | | 25.1% off, inaccurate by seconds |
+
+The four leak tests are unchanged (all correct). In the live run the line climbed more slowly as the pool neared full, so the failure came 2.4 minutes after the forecast.
 
 Heavy traffic is not diagnosed yet. Its low points fall back to normal, so it never starts a warning; catching it needs its own signal, which comes in a later step.
 
