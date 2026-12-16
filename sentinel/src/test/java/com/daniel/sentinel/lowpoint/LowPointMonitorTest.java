@@ -294,13 +294,43 @@ class LowPointMonitorTest {
     }
 
     @Test
+    void afterARestartInsideASlowHourFreezesTheHistorySoTheNextSlowdownIsSeen(CapturedOutput output) {
+        givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        givenHoldTimes(0.5, 2.4355);
+        when(prometheus.query(HOLD_TIME_HISTORY)).thenReturn(OptionalDouble.of(0.172));
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains("Normal hold time 2435.5 ms is over 3x the 24h history after a restart; "
+                        + "frozen at the history 172.0 ms until the last hour is clear")
+                .contains("Queries are slower: hold time 500.0 ms, normal 172.0 ms");
+    }
+
+    @Test
+    void afterARestartInsideASlowHourTheRefillUsesTheFrozenNormal(CapturedOutput output) {
+        LowPointMonitor restarted = monitorWithTimeLimit();
+        givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        givenHoldTimeHistory(points(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5),
+                points(2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4));
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        givenHoldTimes(0.5, 2.4);
+        when(prometheus.query(HOLD_TIME_HISTORY)).thenReturn(OptionalDouble.of(0.172));
+
+        restarted.logLowPoints();
+
+        assertThat(output).contains("Resumed a slowdown: queries were slow for the last 3 min");
+    }
+
+    @Test
     void freezesTheHistoryInsteadOfAPollutedNormal(CapturedOutput output) {
         givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
         when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
-        when(prometheus.query(HOLD_TIME_NOW)).thenReturn(OptionalDouble.of(5.0));
-        when(prometheus.query(HOLD_TIME_NORMAL)).thenReturn(OptionalDouble.of(2.0124));
+        when(prometheus.query(HOLD_TIME_NOW)).thenReturn(OptionalDouble.of(0.0042), OptionalDouble.of(5.0));
+        when(prometheus.query(HOLD_TIME_NORMAL)).thenReturn(OptionalDouble.of(0.0042), OptionalDouble.of(2.0124));
         when(prometheus.query(HOLD_TIME_HISTORY)).thenReturn(OptionalDouble.of(0.0042));
 
+        monitor.logLowPoints();
         monitor.logLowPoints();
 
         assertThat(output).contains("Normal hold time 2012.4 ms is over 3x the 24h history; frozen at the history 4.2 ms instead");

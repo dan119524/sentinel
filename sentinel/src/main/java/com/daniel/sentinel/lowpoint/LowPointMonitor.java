@@ -88,11 +88,13 @@ public class LowPointMonitor {
             if (appIsDown()) {
                 return;
             }
+            OptionalDouble holdTimeNow = prometheus.query(holdTimeNowQuery);
+            OptionalDouble measuredNormal = prometheus.query(holdTimeNormalQuery);
             if (!slowdownsRefilled) {
+                restoreFrozenNormal(end, measuredNormal);
                 refillSlowdowns(end);
             }
-            Diagnosis diagnosis = Diagnosis.of(prometheus.query(holdTimeNowQuery),
-                    normalHoldTime(end, prometheus.query(holdTimeNormalQuery)));
+            Diagnosis diagnosis = Diagnosis.of(holdTimeNow, normalHoldTime(end, measuredNormal));
             logSlowdown(end, diagnosis);
             freezeNormal(end, diagnosis);
             boolean slowQueries = slowdowns.isSlow();
@@ -217,6 +219,16 @@ public class LowPointMonitor {
         log.info("Warning ended: its prediction has been scored");
     }
 
+    private void restoreFrozenNormal(Instant now, OptionalDouble measured) {
+        OptionalDouble history = prometheus.query(holdTimeHistoryQuery);
+        if (frozenNormal.restore(now, measured, history)) {
+            log.info("Normal hold time {} ms is over {}x the 24h history after a restart; "
+                            + "frozen at the history {} ms until the last hour is clear",
+                    String.format("%.1f", measured.getAsDouble() * 1000), (long) FrozenNormal.MAX_TIMES_HISTORY,
+                    String.format("%.1f", history.getAsDouble() * 1000));
+        }
+    }
+
     private void refillSlowdowns(Instant now) {
         if (slowdownTimeLimit.isZero()) {
             slowdownsRefilled = true;
@@ -228,7 +240,7 @@ public class LowPointMonitor {
                 .collect(Collectors.toMap(Point::time, Point::value, (first, second) -> second));
         slowdownsRefilled = true;
         for (Point point : holdTimesNow) {
-            Double normal = normals.get(point.time());
+            Double normal = frozenNormal.isFrozen() ? frozenNormal.frozenValue().getAsDouble() : normals.get(point.time());
             Diagnosis past = Diagnosis.of(OptionalDouble.of(point.value()),
                     normal == null ? OptionalDouble.empty() : OptionalDouble.of(normal));
             slowdowns.onTick(point.time(), past.problem());

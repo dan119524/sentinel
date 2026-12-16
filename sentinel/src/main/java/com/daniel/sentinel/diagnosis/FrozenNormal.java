@@ -33,6 +33,16 @@ public class FrozenNormal {
         return frozen.isPresent() ? frozen : measured;
     }
 
+    public boolean restore(Instant now, OptionalDouble measured, OptionalDouble history) {
+        if (frozen.isPresent() || measured.isEmpty() || history.isEmpty() || history.getAsDouble() <= 0
+                || measured.getAsDouble() <= MAX_TIMES_HISTORY * history.getAsDouble()) {
+            return false;
+        }
+        frozen = history;
+        slowdownEndedAt = now;
+        return true;
+    }
+
     public void onTick(Instant now, Problem problem, double normalUsed, OptionalDouble history) {
         if (problem == Problem.SLOW_QUERIES) {
             if (frozen.isEmpty() && !Double.isNaN(normalUsed)) {

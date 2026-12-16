@@ -108,4 +108,28 @@ class FrozenNormalTest {
 
         assertThat(normal.isFrozen()).isFalse();
     }
+
+    @Test
+    void afterARestartInsideASlowHourFreezesTheHistoryUntilTheSlowMinutesHaveLeft() {
+        assertThat(normal.restore(after(0), CREPT_UP, USUAL)).isTrue();
+
+        assertThat(normal.normal(after(65), CREPT_UP)).isEqualTo(USUAL);
+        assertThat(normal.normal(after(66), CREPT_UP)).isEqualTo(CREPT_UP);
+    }
+
+    @Test
+    void afterARestartInsideASlowHourStaysFrozenWhileQueriesAreStillSlow() {
+        normal.restore(after(0), CREPT_UP, USUAL);
+        normal.onTick(after(1), Problem.SLOW_QUERIES, USUAL.getAsDouble(), NO_HISTORY);
+
+        assertThat(normal.normal(after(90), CREPT_UP)).isEqualTo(USUAL);
+    }
+
+    @Test
+    void afterARestartWithANormalHourNothingIsFrozen() {
+        assertThat(normal.restore(after(0), OptionalDouble.of(0.006), USUAL)).isFalse();
+        assertThat(normal.restore(after(0), CREPT_UP, NO_HISTORY)).isFalse();
+
+        assertThat(normal.isFrozen()).isFalse();
+    }
 }
