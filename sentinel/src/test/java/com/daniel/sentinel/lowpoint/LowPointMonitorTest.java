@@ -41,6 +41,9 @@ class LowPointMonitorTest {
     private static final String HOLD_TIME_NORMAL = "quantile_over_time(0.5, "
             + "(sum(rate(hikaricp_connections_usage_seconds_sum[1m]))"
             + " / sum(rate(hikaricp_connections_usage_seconds_count[1m])) > 0)[60m:30s] offset 6m)";
+    private static final String HOLD_TIME_HISTORY = "quantile_over_time(0.25, "
+            + "(sum(rate(hikaricp_connections_usage_seconds_sum[1m]))"
+            + " / sum(rate(hikaricp_connections_usage_seconds_count[1m])) > 0)[24h:1m] offset 6m)";
     private static final String NEEDED =
             "quantile_over_time(0.9, sum(rate(hikaricp_connections_usage_seconds_sum[1m]))[60m:30s])";
     private static final String WORST_WAIT = "max(hikaricp_connections_acquire_seconds_max)";
@@ -272,6 +275,34 @@ class LowPointMonitorTest {
         assertThat(output).contains("Warning: pool full in 1.0 min (low point 6, fails at 9 of 10, busy period needs 1.50");
         verify(prometheus, never()).queryRange(eq("max(avg_over_time(hikaricp_connections_active[1m]))"),
                 any(), any(), any());
+    }
+
+    @Test
+    void theNormalHoldTimeStaysFrozenWhileQueriesAreSlow(CapturedOutput output) {
+        givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query(HOLD_TIME_NOW)).thenReturn(OptionalDouble.of(0.5));
+        when(prometheus.query(HOLD_TIME_NORMAL)).thenReturn(OptionalDouble.of(0.006), OptionalDouble.of(0.4));
+
+        monitor.logLowPoints();
+        monitor.logLowPoints();
+
+        assertThat(output).contains("Normal hold time frozen at 6.0 ms while queries are slow")
+                .contains("Queries still slower: hold time 500.0 ms, normal 6.0 ms")
+                .doesNotContain("back to normal");
+    }
+
+    @Test
+    void freezesTheHistoryInsteadOfAPollutedNormal(CapturedOutput output) {
+        givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        when(prometheus.query(HOLD_TIME_NOW)).thenReturn(OptionalDouble.of(5.0));
+        when(prometheus.query(HOLD_TIME_NORMAL)).thenReturn(OptionalDouble.of(2.0124));
+        when(prometheus.query(HOLD_TIME_HISTORY)).thenReturn(OptionalDouble.of(0.0042));
+
+        monitor.logLowPoints();
+
+        assertThat(output).contains("Normal hold time 2012.4 ms is over 3x the 24h history; frozen at the history 4.2 ms instead");
     }
 
     @Test
