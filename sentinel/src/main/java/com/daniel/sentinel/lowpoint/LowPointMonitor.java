@@ -240,9 +240,10 @@ public class LowPointMonitor {
                 .collect(Collectors.toMap(Point::time, Point::value, (first, second) -> second));
         slowdownsRefilled = true;
         for (Point point : holdTimesNow) {
-            Double normal = frozenNormal.isFrozen() ? frozenNormal.frozenValue().getAsDouble() : normals.get(point.time());
-            Diagnosis past = Diagnosis.of(OptionalDouble.of(point.value()),
-                    normal == null ? OptionalDouble.empty() : OptionalDouble.of(normal));
+            Double measured = normals.get(point.time());
+            OptionalDouble normal = frozenNormal.isFrozen() ? frozenNormal.frozenValue()
+                    : measured == null ? OptionalDouble.empty() : OptionalDouble.of(measured);
+            Diagnosis past = Diagnosis.of(OptionalDouble.of(point.value()), normal);
             slowdowns.onTick(point.time(), past.problem());
         }
         if (holdTimesNow.isEmpty() || Duration.between(holdTimesNow.get(0).time(),
