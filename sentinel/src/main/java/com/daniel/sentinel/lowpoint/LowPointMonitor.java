@@ -125,11 +125,11 @@ public class LowPointMonitor {
             OptionalDouble connectionsNeeded = prometheus.query(connectionsNeededQuery);
             double failsAt = slowQueries ? poolSize.getAsDouble() : checkedTarget(
                     EffectivelyFull.at(poolSize.getAsDouble(), connectionsNeeded), poolSize.getAsDouble(), line.get());
-            Duration lag = slowQueries ? Duration.ZERO : LOW_POINT_WINDOW;
 
             double lowPoint = lowPoints.get(lowPoints.size() - 1).value();
-            OptionalDouble minutesLeft = Forecast.minutesLeft(
-                    line.get().latest(), failsAt, slope.getAsDouble(), lag);
+            OptionalDouble minutesLeft = slowQueries
+                    ? Forecast.slowQueryMinutesLeft(line.get().latest(), failsAt, slope.getAsDouble())
+                    : Forecast.minutesLeft(line.get().latest(), failsAt, slope.getAsDouble(), LOW_POINT_WINDOW);
             String forecast = describe(minutesLeft, lowPoint, failsAt, poolSize.getAsDouble(),
                     connectionsNeeded, slowQueries, slope.getAsDouble());
 
@@ -298,8 +298,9 @@ public class LowPointMonitor {
         }
         if (slowQueries) {
             return String.format("pool full in %.1f min (average busy %.1f, fails at %d of %d, "
-                            + "queries are slow so the whole pool counts, slope %s/min)",
-                    minutesLeft.getAsDouble(), lowPoint, (long) failsAt, (long) poolSize, slopeText);
+                            + "queries are slow so the whole pool counts, +%d%% for the queue, slope %s/min)",
+                    minutesLeft.getAsDouble(), lowPoint, (long) failsAt, (long) poolSize,
+                    Math.round((Forecast.QUEUE_STRETCH - 1) * 100), slopeText);
         }
         String traffic = "no traffic data";
         if (connectionsNeeded.isPresent()) {
