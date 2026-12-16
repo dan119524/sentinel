@@ -22,6 +22,7 @@ import org.springframework.web.client.RestClientException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.stream.Collectors;
@@ -54,6 +55,8 @@ public class LowPointMonitor {
     private final Duration slowdownTimeLimit;
     private final FrozenNormal frozenNormal;
     private boolean appWasDown;
+    private boolean slowdownsRefilled;
+    private Instant noHistoryUntil;
 
     public LowPointMonitor(PrometheusClient prometheus,
                            WarningStore store,
@@ -84,6 +87,9 @@ public class LowPointMonitor {
         try {
             if (appIsDown()) {
                 return;
+            }
+            if (!slowdownsRefilled) {
+                refillSlowdowns(end);
             }
             Diagnosis diagnosis = Diagnosis.of(prometheus.query(holdTimeNowQuery),
                     normalHoldTime(end, prometheus.query(holdTimeNormalQuery)));
@@ -127,6 +133,12 @@ public class LowPointMonitor {
             String forecast = describe(minutesLeft, lowPoint, failsAt, poolSize.getAsDouble(),
                     connectionsNeeded, slowQueries, slope.getAsDouble());
 
+            if (!slowQueries && diagnosis.problem() == Problem.SLOW_QUERIES
+                    && noHistoryUntil != null && end.isBefore(noHistoryUntil)) {
+                log.info("Holding the warning: queries look slow, but there is no hold time history from before "
+                        + "the restart yet: {}", forecast);
+                return;
+            }
             switch (warnings.onForecast(minutesLeft)) {
                 case STARTED -> {
                     log.warn("Warning: {}, {}", forecast, diagnosis.describe());
@@ -203,6 +215,34 @@ public class LowPointMonitor {
     public void endWarning() {
         warnings.end();
         log.info("Warning ended: its prediction has been scored");
+    }
+
+    private void refillSlowdowns(Instant now) {
+        if (slowdownTimeLimit.isZero()) {
+            slowdownsRefilled = true;
+            return;
+        }
+        Instant start = now.minus(slowdownTimeLimit);
+        List<Point> holdTimesNow = prometheus.queryRange(holdTimeNowQuery, start, now, STEP);
+        Map<Instant, Double> normals = prometheus.queryRange(holdTimeNormalQuery, start, now, STEP).stream()
+                .collect(Collectors.toMap(Point::time, Point::value, (first, second) -> second));
+        slowdownsRefilled = true;
+        for (Point point : holdTimesNow) {
+            Double normal = normals.get(point.time());
+            Diagnosis past = Diagnosis.of(OptionalDouble.of(point.value()),
+                    normal == null ? OptionalDouble.empty() : OptionalDouble.of(normal));
+            slowdowns.onTick(point.time(), past.problem());
+        }
+        if (holdTimesNow.isEmpty() || Duration.between(holdTimesNow.get(0).time(),
+                holdTimesNow.get(holdTimesNow.size() - 1).time()).compareTo(slowdownTimeLimit) < 0) {
+            noHistoryUntil = now.plus(slowdownTimeLimit);
+            log.info("Not enough hold time history for the last {} min; holding slow-query warnings for {} min",
+                    slowdownTimeLimit.toMinutes(), slowdownTimeLimit.toMinutes());
+        } else if (slowdowns.isSlow()) {
+            log.warn("Resumed a slowdown: queries were slow for the last {} min", slowdownTimeLimit.toMinutes());
+        } else {
+            log.info("Refilled the slowdown notes from the last {} min", slowdownTimeLimit.toMinutes());
+        }
     }
 
     private void resumeActiveWarning() {
