@@ -1,6 +1,7 @@
 package com.daniel.sentinel.lowpoint;
 
 import com.daniel.sentinel.diagnosis.Diagnosis;
+import com.daniel.sentinel.diagnosis.FrozenNormal;
 import com.daniel.sentinel.diagnosis.Problem;
 import com.daniel.sentinel.diagnosis.SlowdownTracker;
 import com.daniel.sentinel.forecast.EffectivelyFull;
@@ -37,6 +38,7 @@ public class LowPointMonitor {
     private static final String WORST_WAIT_QUERY = "max(hikaricp_connections_acquire_seconds_max)";
     private static final Duration STEP = Duration.ofSeconds(30);
     private static final Duration NORMAL_HOLD_WINDOW = Duration.ofHours(1);
+    private static final Duration HOLD_HISTORY_WINDOW = Duration.ofHours(24);
 
     private static final Logger log = LoggerFactory.getLogger(LowPointMonitor.class);
 
@@ -47,8 +49,10 @@ public class LowPointMonitor {
     private final String connectionsNeededQuery;
     private final String holdTimeNowQuery;
     private final String holdTimeNormalQuery;
+    private final String holdTimeHistoryQuery;
     private final SlowdownTracker slowdowns;
     private final Duration slowdownTimeLimit;
+    private final FrozenNormal frozenNormal;
     private boolean appWasDown;
 
     public LowPointMonitor(PrometheusClient prometheus,
@@ -65,9 +69,12 @@ public class LowPointMonitor {
         this.holdTimeNowQuery = holdTimeQuery("[" + lookback.toMinutes() + "m]");
         this.holdTimeNormalQuery = "quantile_over_time(0.5, (" + holdTimeQuery("[1m]") + " > 0)["
                 + NORMAL_HOLD_WINDOW.toMinutes() + "m:30s] offset " + lookback.toMinutes() + "m)";
+        this.holdTimeHistoryQuery = "quantile_over_time(0.25, (" + holdTimeQuery("[1m]") + " > 0)["
+                + HOLD_HISTORY_WINDOW.toHours() + "h:1m] offset " + lookback.toMinutes() + "m)";
         this.warnings = new WarningTracker(warnWithin);
         this.slowdowns = new SlowdownTracker(slowdownTimeLimit);
         this.slowdownTimeLimit = slowdownTimeLimit;
+        this.frozenNormal = new FrozenNormal(NORMAL_HOLD_WINDOW.plus(lookback));
         resumeActiveWarning();
     }
 
@@ -78,9 +85,10 @@ public class LowPointMonitor {
             if (appIsDown()) {
                 return;
             }
-            Diagnosis diagnosis = Diagnosis.of(
-                    prometheus.query(holdTimeNowQuery), prometheus.query(holdTimeNormalQuery));
+            Diagnosis diagnosis = Diagnosis.of(prometheus.query(holdTimeNowQuery),
+                    normalHoldTime(end, prometheus.query(holdTimeNormalQuery)));
             logSlowdown(end, diagnosis);
+            freezeNormal(end, diagnosis);
             boolean slowQueries = slowdowns.isSlow();
             List<Point> lowPoints = prometheus.queryRange(
                     slowQueries ? AVERAGE_BUSY_QUERY : LOW_POINT_QUERY, end.minus(lookback), end, STEP);
@@ -148,6 +156,33 @@ public class LowPointMonitor {
             case ENDED -> log.info("Queries are back to normal: {}", diagnosis.holdTimes());
             case NONE -> {
             }
+        }
+    }
+
+    private OptionalDouble normalHoldTime(Instant now, OptionalDouble measured) {
+        boolean wasFrozen = frozenNormal.isFrozen();
+        OptionalDouble normal = frozenNormal.normal(now, measured);
+        if (wasFrozen && !frozenNormal.isFrozen()) {
+            log.info("Normal hold time unfrozen: the slow minutes have left the last hour");
+        }
+        return normal;
+    }
+
+    private void freezeNormal(Instant now, Diagnosis diagnosis) {
+        boolean wasFrozen = frozenNormal.isFrozen();
+        OptionalDouble history = !wasFrozen && diagnosis.problem() == Problem.SLOW_QUERIES
+                ? prometheus.query(holdTimeHistoryQuery) : OptionalDouble.empty();
+        frozenNormal.onTick(now, diagnosis.problem(), diagnosis.holdSecondsNormal(), history);
+        if (wasFrozen || !frozenNormal.isFrozen()) {
+            return;
+        }
+        double frozen = frozenNormal.frozenValue().getAsDouble();
+        if (frozen == diagnosis.holdSecondsNormal()) {
+            log.info("Normal hold time frozen at {} ms while queries are slow", String.format("%.1f", frozen * 1000));
+        } else {
+            log.info("Normal hold time {} ms is over {}x the 24h history; frozen at the history {} ms instead",
+                    String.format("%.1f", diagnosis.holdSecondsNormal() * 1000),
+                    (long) FrozenNormal.MAX_TIMES_HISTORY, String.format("%.1f", frozen * 1000));
         }
     }
 
