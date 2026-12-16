@@ -463,6 +463,74 @@ class LowPointMonitorTest {
         assertThat(output).contains("No pool size from the app").doesNotContain("Forecast:");
     }
 
+    @Test
+    void afterARestartRefillsASlowdownFromPrometheusAndUsesTheSlowQueryMathOnTheFirstTick(CapturedOutput output) {
+        LowPointMonitor restarted = monitorWithTimeLimit();
+        givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        givenHoldTimeHistory(points(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5),
+                points(0.006, 0.006, 0.006, 0.006, 0.006, 0.006, 0.006));
+        when(prometheus.queryRange(eq("max(avg_over_time(hikaricp_connections_active[1m]))"), any(), any(), any()))
+                .thenReturn(points(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6));
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        givenHoldTimes(0.5, 0.006);
+
+        restarted.logLowPoints();
+
+        assertThat(output).contains("Resumed a slowdown: queries were slow for the last 3 min");
+        verify(store).warningStarted(any(), eq(4.0, 1e-9), anyDouble(), anyDouble(), eq(Problem.SLOW_QUERIES));
+    }
+
+    @Test
+    void afterARestartWithNormalHoldTimesKeepsTheLeakMath() {
+        LowPointMonitor restarted = monitorWithTimeLimit();
+        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+        givenHoldTimeHistory(points(0.006, 0.006, 0.006, 0.006, 0.006, 0.006, 0.006),
+                points(0.006, 0.006, 0.006, 0.006, 0.006, 0.006, 0.006));
+        givenHoldTimes(0.006, 0.006);
+
+        restarted.logLowPoints();
+
+        verify(prometheus, never()).queryRange(eq("max(avg_over_time(hikaricp_connections_active[1m]))"),
+                any(), any(), any());
+    }
+
+    @Test
+    void afterARestartWithNoHoldTimeHistoryHoldsASlowQueryWarning(CapturedOutput output) {
+        LowPointMonitor restarted = monitorWithTimeLimit();
+        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+        givenHoldTimeHistory(List.of(), List.of());
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        givenHoldTimes(0.5, 0.006);
+
+        restarted.logLowPoints();
+
+        assertThat(output).contains("Holding the warning: queries look slow");
+        verify(store, never()).warningStarted(any(), anyDouble(), anyDouble(), anyDouble(), any());
+    }
+
+    @Test
+    void afterARestartWithNoHoldTimeHistoryStillWarnsAboutALeak() {
+        LowPointMonitor restarted = monitorWithTimeLimit();
+        givenLowPoints(2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6);
+        givenHoldTimeHistory(List.of(), List.of());
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        givenHoldTimes(0.006, 0.006);
+
+        restarted.logLowPoints();
+
+        verify(store).warningStarted(any(), anyDouble(), anyDouble(), anyDouble(), eq(Problem.LEAK));
+    }
+
+    private LowPointMonitor monitorWithTimeLimit() {
+        return new LowPointMonitor(prometheus, store, Duration.ofMinutes(6), Duration.ofMinutes(10), Duration.ofHours(1),
+                Duration.ofMinutes(3));
+    }
+
+    private void givenHoldTimeHistory(List<Point> now, List<Point> normal) {
+        when(prometheus.queryRange(eq(HOLD_TIME_NOW), any(), any(), any())).thenReturn(now);
+        when(prometheus.queryRange(eq(HOLD_TIME_NORMAL), any(), any(), any())).thenReturn(normal);
+    }
+
     private void givenHoldTimes(double now, double normal) {
         when(prometheus.query(HOLD_TIME_NOW)).thenReturn(OptionalDouble.of(now));
         when(prometheus.query(HOLD_TIME_NORMAL)).thenReturn(OptionalDouble.of(normal));
