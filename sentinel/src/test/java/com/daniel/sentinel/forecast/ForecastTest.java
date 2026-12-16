@@ -41,4 +41,14 @@ class ForecastTest {
     void aFullPoolHasNoMinutesLeft() {
         assertThat(Forecast.minutesLeft(10, 10, 0.5, NO_LAG)).hasValueCloseTo(0.0, within(1e-9));
     }
+
+    @Test
+    void whileQueriesAreSlowTheQueueGetsAFifthMoreTimeThanTheFullPool() {
+        assertThat(Forecast.slowQueryMinutesLeft(6, 10, 0.5)).hasValueCloseTo(9.6, within(1e-9));
+    }
+
+    @Test
+    void aFlatSlowPoolIsStable() {
+        assertThat(Forecast.slowQueryMinutesLeft(6, 10, 0)).isEmpty();
+    }
 }

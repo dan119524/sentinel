@@ -175,6 +175,15 @@ While queries are slow, Sentinel changes how it forecasts, because slow queries 
 
 The four leak tests are unchanged (all correct). In the live run the line climbed more slowly as the pool neared full, so the failure came 2.4 minutes after the forecast.
 
+- **Add 20% for the queue.** Every live slow-query run after that failed late too, never early: 1.2 to 2.6 minutes after the forecast, at 1.13 to 1.27 times the predicted time. Two things add up. The average busy line slows for the last connection or so, and a pool that is busy on average is not yet failing: requests still have to queue until the worst wait reaches 3 seconds, which took up to 2 more minutes. So while queries are slow, Sentinel multiplies the time until the pool is full by 1.2 (`Forecast.QUEUE_STRETCH`). Leaks keep the plain forecast.
+
+| Slow-query runs, replayed (December 11 to 16) | Correct |
+|---|---|
+| Until the pool is full | 5 of 10 |
+| Plus 20% for the queue | 10 of 10 |
+
+Every stretch from 1.1 to 1.3 scored 10 of 10, so 1.2 is not tuned to a knife edge. The warning now comes 8 to 10 minutes ahead instead of 10 to 12, still far more than the 1/6 of the window a warning needs.
+
 Heavy traffic is not diagnosed yet. Its low points fall back to normal, so it never starts a warning; catching it needs its own signal, which comes in a later step.
 
 ### The first test: a sped-up leak
