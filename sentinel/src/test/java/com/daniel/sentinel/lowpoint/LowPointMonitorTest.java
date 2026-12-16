@@ -308,6 +308,19 @@ class LowPointMonitorTest {
     }
 
     @Test
+    void afterARestartTheRefillSkipsPointsWithNoNormal(CapturedOutput output) {
+        LowPointMonitor restarted = monitorWithTimeLimit();
+        givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        givenHoldTimeHistory(points(0.006, 0.006, 0.006, 0.006, 0.006, 0.006, 0.006), List.of());
+        when(prometheus.query("max(hikaricp_connections_max)")).thenReturn(OptionalDouble.of(10));
+        givenHoldTimes(0.006, 0.006);
+
+        restarted.logLowPoints();
+
+        assertThat(output).contains("Refilled the slowdown notes from the last 3 min");
+    }
+
+    @Test
     void afterARestartInsideASlowHourTheRefillUsesTheFrozenNormal(CapturedOutput output) {
         LowPointMonitor restarted = monitorWithTimeLimit();
         givenLowPoints(0, 0, 0, 0, 0, 0, 0, 0, 0);
