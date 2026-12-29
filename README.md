@@ -184,6 +184,8 @@ The four leak tests are unchanged (all correct). In the live run the line climbe
 
 Every stretch from 1.1 to 1.3 scored 10 of 10, so 1.2 is not tuned to a knife edge. The warning now comes 8 to 10 minutes ahead instead of 10 to 12, still far more than the 1/6 of the window a warning needs.
 
+The live run on December 16 confirmed it. Sentinel saw the slowdown at 14:02:47 (hold time 483.6 ms, normal 10.4 ms) and warned at 14:10:47: `pool full in 9.7 min (average busy 6.0, fails at 10 of 10, queries are slow so the whole pool counts, +20% for the queue, slope +0.49/min), looks like slow queries`. The pool failed at 14:20:32, 2 seconds after the forecast: correct.
+
 Heavy traffic is not diagnosed yet. Its low points fall back to normal, so it never starts a warning; catching it needs its own signal, which comes in a later step.
 
 ### The first test: a sped-up leak
@@ -278,7 +280,7 @@ Sentinel runs at `http://localhost:8081`. Its tests use Testcontainers, so Docke
 - [x] Target "effectively full" (Little's Law) instead of the whole pool
 - [x] Tell a leak from slow queries when a warning starts
 - [x] Slow-query test mode (`slow-test` profile, `scripts/slow-traffic.sh`)
-- [ ] Live slow-query test run, to see the slow-queries diagnosis
+- [x] Live slow-query test run, to see the slow-queries diagnosis: correct on December 16, 2026, 2 seconds from the forecast
 - [ ] Tell heavy traffic apart
 - [ ] Anomaly detection
 - [ ] Alerts and Grafana dashboard
